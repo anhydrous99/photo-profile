@@ -8,6 +8,7 @@ import {
   WEBP_EFFORT,
   AVIF_EFFORT,
 } from "@/lib/constants";
+import { readPublicExif } from "./exifService";
 
 /**
  * Generate derivative images in multiple sizes and formats
@@ -16,6 +17,7 @@ import {
  * Handles:
  * - EXIF orientation auto-correction via rotate()
  * - sRGB color profile preservation via withIccProfile()
+ * - Camera details and copyright via withExif(); GPS and other tags are dropped
  * - No upscaling (sizes above the original keep the original width)
  *
  * Output files:
@@ -33,6 +35,7 @@ export async function generateDerivatives(
   // Ensure output directory exists
   await fs.mkdir(outputDir, { recursive: true });
 
+  const publicExif = await readPublicExif(inputPath);
   const generatedPaths: string[] = [];
 
   for (const width of THUMBNAIL_SIZES) {
@@ -40,7 +43,8 @@ export async function generateDerivatives(
     // - rotate(): auto-orient from EXIF (CRITICAL - prevents rotated thumbnails)
     // - resize(): fit inside target width, maintain aspect ratio
     // - withIccProfile(): keep sRGB ICC profile (CRITICAL - prevents color shift).
-    //   Not withMetadata(), which also copies EXIF with GPS into public files.
+    // - withExif(): write only the allowed tags. Not withMetadata(), which copies
+    //   all EXIF, with GPS, into public files.
     const pipeline = sharp(inputPath)
       .rotate()
       .resize(width, null, {
@@ -48,7 +52,8 @@ export async function generateDerivatives(
         withoutEnlargement: true,
         kernel: "lanczos3",
       })
-      .withIccProfile("srgb");
+      .withIccProfile("srgb")
+      .withExif(publicExif);
 
     // Generate WebP output
     const webpPath = path.join(outputDir, `${width}w.webp`);

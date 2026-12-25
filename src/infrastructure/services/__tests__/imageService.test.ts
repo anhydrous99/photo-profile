@@ -10,6 +10,7 @@ import {
 import fs from "fs/promises";
 import os from "os";
 import path from "path";
+import exifReader from "exif-reader";
 import sharp from "sharp";
 import {
   generateDerivatives,
@@ -137,24 +138,87 @@ describe("generateDerivatives", () => {
     });
   });
 
-  it("keeps the color profile but drops EXIF, including GPS", async () => {
+  it("keeps camera details and copyright, and drops GPS, serials and software", async () => {
     const input = path.join(outputDir, "gps.jpg");
     await sharp({
       create: { width: 40, height: 30, channels: 3, background: "red" },
     })
       .withExif({
-        IFD0: { Make: "Canon" },
+        IFD0: {
+          Make: "Canon",
+          Model: "R5",
+          Artist: "Ann",
+          Copyright: "Ann 2024",
+          Software: "Editor 1.0",
+          Orientation: "6",
+        },
+        IFD2: {
+          LensModel: "RF 50mm",
+          FocalLength: "352/10",
+          FNumber: "28/10",
+          ExposureTime: "1/8000",
+          ISOSpeedRatings: "400",
+          DateTimeOriginal: "2024:05:01 10:11:12",
+          WhiteBalance: "1",
+          MeteringMode: "5",
+          Flash: "16",
+          BodySerialNumber: "SECRET-BODY",
+          LensSerialNumber: "SECRET-LENS",
+          CameraOwnerName: "SECRET-OWNER",
+          UserComment: "SECRET-COMMENT",
+        },
         IFD3: { GPSLatitudeRef: "N", GPSLatitude: "48/1 51/1 24/1" },
       })
       .jpeg()
       .toFile(input);
-    expect((await sharp(input).metadata()).exif).toBeDefined();
+    const source = exifReader((await sharp(input).metadata()).exif!);
+    expect(source.GPSInfo?.GPSLatitude).toBeDefined();
+    expect(source.Photo?.BodySerialNumber).toBe("SECRET-BODY");
 
     for (const file of await generateDerivatives(input, outputDir)) {
       const metadata = await sharp(file).metadata();
-      expect(metadata.exif).toBeUndefined();
       expect(metadata.xmp).toBeUndefined();
       expect(metadata.icc).toBeDefined();
+      expect(metadata.exif!.includes("SECRET")).toBe(false);
+
+      const exif = exifReader(metadata.exif!);
+      expect(exif.GPSInfo).toBeUndefined();
+      expect(exif.Image?.Software).toBeUndefined();
+      expect(exif.Image).toMatchObject({
+        Make: "Canon",
+        Model: "R5",
+        Artist: "Ann",
+        Copyright: "Ann 2024",
+        Orientation: 1,
+      });
+      expect(exif.Photo).toMatchObject({
+        LensModel: "RF 50mm",
+        FocalLength: 35.2,
+        FNumber: 2.8,
+        ExposureTime: 1 / 8000,
+        ISOSpeedRatings: 400,
+        DateTimeOriginal: new Date("2024-05-01T10:11:12Z"),
+        WhiteBalance: 1,
+        MeteringMode: 5,
+        Flash: 16,
+      });
+    }
+  });
+
+  it("does not leak GPS when no allowed tag is present", async () => {
+    const input = path.join(outputDir, "gps-only.jpg");
+    await sharp({
+      create: { width: 40, height: 30, channels: 3, background: "red" },
+    })
+      .withExif({
+        IFD3: { GPSLatitudeRef: "N", GPSLatitude: "48/1 51/1 24/1" },
+      })
+      .jpeg()
+      .toFile(input);
+
+    for (const file of await generateDerivatives(input, outputDir)) {
+      const { exif } = await sharp(file).metadata();
+      expect(exif && exifReader(exif).GPSInfo).toBeUndefined();
     }
   });
 

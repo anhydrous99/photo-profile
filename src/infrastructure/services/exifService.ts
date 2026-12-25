@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import type { Exif } from "sharp";
 import exifReader from "exif-reader";
 import type { ExifData } from "@/domain/entities/Photo";
 
@@ -102,6 +103,74 @@ function mapFlash(value: number | undefined | null): string | null {
   if (FLASH_MAP[value] != null) return FLASH_MAP[value];
   // Fallback: check bit 0 for fired status
   return value & 0x01 ? "Fired" : "Did not fire";
+}
+
+/** Tags that public image files may carry: the ExifData fields plus credit. */
+const PUBLIC_TAGS = {
+  Image: ["Make", "Model", "Artist", "Copyright"],
+  Photo: [
+    "LensModel",
+    "FocalLength",
+    "FNumber",
+    "ExposureTime",
+    "ISOSpeedRatings",
+    "DateTimeOriginal",
+    "WhiteBalance",
+    "MeteringMode",
+    "Flash",
+  ],
+} as const;
+
+function toExifString(tag: string, value: unknown): string | null {
+  if (typeof value === "string") return value.trim() || null;
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return null;
+    // EXIF format: "2024:05:01 10:11:12"
+    return value
+      .toISOString()
+      .slice(0, 19)
+      .replace(/-/g, ":")
+      .replace("T", " ");
+  }
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  // Sharp rounds decimals to about 1/1000, which turns 1/8000s into 0
+  if (tag === "ExposureTime" && value > 0 && value < 0.3) {
+    return `1/${Math.round(1 / value)}`;
+  }
+  return String(value);
+}
+
+function pickTags(
+  source: object | undefined,
+  tags: readonly string[],
+): Record<string, string> {
+  const values = new Map(Object.entries(source ?? {}));
+  return Object.fromEntries(
+    tags.flatMap((tag) => {
+      const value = toExifString(tag, values.get(tag));
+      return value === null ? [] : [[tag, value]];
+    }),
+  );
+}
+
+/**
+ * Read the tags that may be written to public files, for Sharp's withExif().
+ * It is an allow-list, so GPS, serial numbers and unknown tags never get out.
+ */
+export async function readPublicExif(imagePath: string): Promise<Exif> {
+  try {
+    const { exif } = await sharp(imagePath).metadata();
+    if (!exif) return {};
+    const parsed = exifReader(exif);
+    return {
+      IFD0: pickTags(parsed.Image, PUBLIC_TAGS.Image),
+      // ColorSpace 1 is sRGB, which every derivative is converted to
+      IFD2: { ...pickTags(parsed.Photo, PUBLIC_TAGS.Photo), ColorSpace: "1" },
+    };
+  } catch {
+    // Corrupted EXIF is non-fatal
+    return {};
+  }
 }
 
 /**
