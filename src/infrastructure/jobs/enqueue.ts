@@ -6,7 +6,7 @@ import type { ImageJobData, ImageJobResult } from "./types";
 
 export type { ImageJobData, ImageJobResult };
 
-// shortcut: this in-memory queue is lost on restart, use "Reprocess" on stuck photos
+// shortcut: this in-memory queue is lost on restart, use "Reprocess All" for stuck photos
 let localQueue: Promise<unknown> = Promise.resolve();
 
 export async function enqueueImageProcessing(

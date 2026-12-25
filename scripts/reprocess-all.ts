@@ -5,8 +5,9 @@
  * Usage: npx tsx --env-file=.env scripts/reprocess-all.ts
  *
  * Run after changing the image pipeline. Safe to run again. Photos stay online
- * while they are redone. A photo that fails shows as "Error" in the admin. HEIC
- * photos always fail, because Sharp cannot decode them: delete those.
+ * while they are redone. If a job fails, the item shows as "Error" in the admin,
+ * or it stays "Ready" and its id is in the dead-letter queue. HEIC photos always
+ * fail, because Sharp cannot decode them.
  * With S3 + CloudFront, the CDN keeps serving the old files, so invalidate it
  * once the queue is empty:
  *   aws cloudfront create-invalidation --distribution-id <id> --paths "/*"
@@ -27,8 +28,10 @@ async function main() {
 
     for (const photo of page.data) {
       const isVideo = photo.mediaType === "video";
-      // Unfinished videos need MediaConvert: use "Reprocess" in the admin
-      if (isVideo && photo.status !== "ready") continue;
+      if (isVideo && photo.status !== "ready") {
+        console.warn(`${photo.id}: skipped, use "Reprocess All" in the admin`);
+        continue;
+      }
 
       try {
         const sourceKey = isVideo
