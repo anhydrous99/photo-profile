@@ -214,6 +214,7 @@ export function AlbumsPageClient({
       {/* Create/Edit Modal */}
       {(isCreateModalOpen || editAlbum) && (
         <AlbumCreateModal
+          key={editAlbum?.id ?? "create"}
           onClose={handleCloseCreateModal}
           onCreated={handleCreateSuccess}
           editAlbum={editAlbum}
