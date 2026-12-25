@@ -120,8 +120,8 @@ The codebase follows Clean Architecture with four layers under `src/`:
 ## Anti-Patterns — Never Do
 
 - **Never** remove `.rotate()` from Sharp pipelines — images render with wrong orientation
-- **Never** remove `.withIccProfile("srgb")` from Sharp — colors shift. **Never** use `.withMetadata()` there — it copies GPS and other EXIF into public files
-- **Never** access GPS/camera serial/software EXIF tags — privacy policy, only 11 safe fields allowed
+- **Never** remove `.withIccProfile("srgb")` from Sharp — colors shift. **Never** use `.withMetadata()` there — it copies GPS and other EXIF into public files. `.withExif(readPublicExif(...))` writes the allowed tags
+- **Never** access GPS/camera serial/software EXIF tags — privacy policy, only 11 safe fields allowed (plus artist and copyright in public files)
 - **Never** use `middleware.ts` — project uses `proxy.ts` (Next.js 16 proxy pattern)
 - **Never** add `@ts-ignore`, `@ts-expect-error`, or `as any`
 - **Never** delete failing tests to make the suite pass
