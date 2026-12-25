@@ -136,6 +136,8 @@ describe("PhotoLightbox", () => {
 
       expect(pictureEl).toBeDefined();
       expect(pictureEl.type).toBe("picture");
+      // Without it the img's max-height is ignored and tall photos are cropped
+      expect(pictureEl.props.className).toBe("contents");
 
       const children = [pictureEl.props.children]
         .flat()

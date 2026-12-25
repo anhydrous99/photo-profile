@@ -94,7 +94,8 @@ export function PhotoLightbox({
         : undefined;
 
       return (
-        <picture>
+        // `contents` lets the img's max-height resolve against the slide, not <picture>
+        <picture className="contents">
           {avifSrcSet && <source type="image/avif" srcSet={avifSrcSet} />}
           <img
             src={slide.src}

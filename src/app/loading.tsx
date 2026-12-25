@@ -8,7 +8,7 @@ export default function Loading() {
   return (
     <div className="mx-auto w-full max-w-[1600px] px-4 py-10 sm:px-6 md:py-14 lg:px-8">
       <div className="mb-10 md:mb-16">
-        <div className="aspect-[3/2] max-h-[80vh] w-full animate-pulse bg-surface-secondary" />
+        <div className="mx-auto aspect-[3/2] w-[120vh] max-w-full animate-pulse bg-surface-secondary" />
       </div>
       <div className="space-y-3">
         {SKELETON_ROWS.map((row, i) => (
