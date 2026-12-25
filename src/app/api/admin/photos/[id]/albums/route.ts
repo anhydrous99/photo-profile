@@ -1,5 +1,8 @@
 import { NextRequest } from "next/server";
-import { getPhotoRepository } from "@/infrastructure/database/dynamodb/repositories";
+import {
+  getAlbumRepository,
+  getPhotoRepository,
+} from "@/infrastructure/database/dynamodb/repositories";
 import { z } from "zod";
 import { revalidateAlbumPaths } from "@/lib/revalidateAlbumPaths";
 import {
@@ -13,6 +16,7 @@ import {
 import { handleRoute } from "@/lib/routeHandler";
 
 const photoRepository = getPhotoRepository();
+const albumRepository = getAlbumRepository();
 
 const albumIdSchema = z.object({
   albumId: z.string().uuid("Invalid album ID format"),
@@ -64,6 +68,11 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       const body = await request.json();
       const result = validateBody(albumIdSchema, body);
       if (result.error) return result.error;
+
+      const album = await albumRepository.findById(result.data.albumId);
+      if (!album) {
+        return errorResponse("Album not found", 404);
+      }
 
       await photoRepository.addToAlbum(photoId, result.data.albumId);
 

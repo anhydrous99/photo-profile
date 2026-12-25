@@ -23,11 +23,15 @@ export function formatDateFull(date: Date): string {
 
 /**
  * Format EXIF date string as "Jan 5, 2025" (string input, date with year)
+ *
+ * EXIF has no time zone and is stored as if it were UTC, so read it back in UTC
+ * to show the camera's own date.
  */
 export function formatExifDate(dateTaken: string): string {
   return new Date(dateTaken).toLocaleDateString("en-US", {
     year: "numeric",
     month: "short",
     day: "numeric",
+    timeZone: "UTC",
   });
 }

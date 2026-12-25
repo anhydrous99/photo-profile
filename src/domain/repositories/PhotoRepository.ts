@@ -16,7 +16,6 @@ export interface PaginationOptions {
 
 export interface PhotoRepository {
   findById(id: string): Promise<Photo | null>;
-  findAll(): Promise<Photo[]>;
   findPaginated(options: PaginationOptions): Promise<PaginatedResult<Photo>>;
   findByAlbumId(albumId: string): Promise<Photo[]>;
   save(photo: Photo): Promise<void>;
@@ -28,16 +27,6 @@ export interface PhotoRepository {
   removeFromAlbum(photoId: string, albumId: string): Promise<void>;
   updatePhotoSortOrders(albumId: string, photoIds: string[]): Promise<void>;
 
-  // Random photo retrieval
-  findRandomFromPublishedAlbums(
-    limit: number,
-    options?: { weighted?: boolean },
-  ): Promise<Photo[]>;
-
-  // Slug-based lookup (first 8 chars of UUID)
-  findBySlugPrefix(slug: string): Promise<Photo | null>;
-
-  // Status filtering and stale detection
-  findByStatus(status: Photo["status"]): Promise<Photo[]>;
+  // Stale detection
   findStaleProcessing(thresholdMs: number): Promise<Photo[]>;
 }

@@ -32,11 +32,8 @@ function isFileNotFoundError(error: unknown): boolean {
 /**
  * Find the largest available derivative of the same format.
  *
- * When the original image is smaller than some derivative widths,
- * generateDerivatives() correctly skips those sizes (no upscaling).
- * The custom image loader doesn't know which sizes exist, so it may
- * request e.g. 1200w.webp when only 300w.webp and 600w.webp exist.
- * This function falls back to the largest available file of the same format.
+ * Photos processed before every size was always written may lack the larger
+ * ones, so e.g. a 1200w.webp request falls back to the largest file that exists.
  */
 async function findLargestDerivative(
   prefix: string,

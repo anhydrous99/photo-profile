@@ -17,10 +17,8 @@ import { describe, it, expect, beforeEach } from "vitest";
 
 const mockAdapter = {
   getFile: vi.fn(),
-  getFileStream: vi.fn(),
   saveFile: vi.fn(),
   deleteFiles: vi.fn(),
-  fileExists: vi.fn(),
   listFiles: vi.fn(),
 };
 

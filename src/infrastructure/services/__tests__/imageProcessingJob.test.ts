@@ -3,9 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const mockAdapter = vi.hoisted(() => ({
   getFile: vi.fn(),
   saveFile: vi.fn(),
-  getFileStream: vi.fn(),
   deleteFiles: vi.fn(),
-  fileExists: vi.fn(),
   listFiles: vi.fn(),
 }));
 
@@ -18,7 +16,6 @@ const mockFs = vi.hoisted(() => ({
 }));
 
 const mockSharpInstance = vi.hoisted(() => ({
-  rotate: vi.fn(),
   metadata: vi.fn(),
 }));
 
@@ -98,8 +95,12 @@ function setupDefaultMocks() {
     })),
   );
 
-  mockSharpInstance.rotate.mockReturnValue(mockSharpInstance);
-  mockSharpInstance.metadata.mockResolvedValue({ width: 4000, height: 3000 });
+  // A portrait phone photo: stored sideways, shown upright
+  mockSharpInstance.metadata.mockResolvedValue({
+    width: 4000,
+    height: 3000,
+    autoOrient: { width: 3000, height: 4000 },
+  });
 
   mockGenerateDerivatives.mockResolvedValue(
     EXPECTED_DERIVATIVE_FILES.map(
@@ -187,8 +188,8 @@ describe("processImageJob", () => {
         derivatives: expect.any(Array),
         blurDataUrl: "data:image/webp;base64,abc123",
         exifData: { make: "Canon", model: "EOS R5" },
-        width: 4000,
-        height: 3000,
+        width: 3000,
+        height: 4000,
       });
     });
   });

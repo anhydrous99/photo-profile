@@ -1,7 +1,5 @@
-import { mkdir, writeFile, readFile, rm, readdir, access } from "fs/promises";
-import { createReadStream } from "fs";
-import { join, dirname } from "path";
-import { Readable } from "stream";
+import { mkdir, writeFile, readFile, rm, readdir } from "fs/promises";
+import { dirname, resolve, sep } from "path";
 import { env } from "@/infrastructure/config/env";
 import { assertValidUUID } from "@/infrastructure/validation";
 import type { StorageAdapter } from "./types";
@@ -20,7 +18,12 @@ function validatePhotoKeyIfApplicable(key: string): void {
 
 export class FilesystemStorageAdapter implements StorageAdapter {
   private resolvePath(key: string): string {
-    return join(env.STORAGE_PATH, key);
+    const root = resolve(env.STORAGE_PATH);
+    const filePath = resolve(root, key);
+    if (!filePath.startsWith(root + sep)) {
+      throw new Error("Path is outside the storage directory");
+    }
+    return filePath;
   }
 
   async saveFile(
@@ -36,31 +39,24 @@ export class FilesystemStorageAdapter implements StorageAdapter {
 
   async getFile(key: string): Promise<Buffer> {
     validatePhotoKeyIfApplicable(key);
-    return readFile(this.resolvePath(key));
-  }
-
-  async getFileStream(key: string): Promise<ReadableStream> {
-    validatePhotoKeyIfApplicable(key);
-    const filePath = this.resolvePath(key);
-    await access(filePath);
-    const nodeStream = createReadStream(filePath);
-    return Readable.toWeb(nodeStream) as ReadableStream;
+    try {
+      return await readFile(this.resolvePath(key));
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        "code" in error &&
+        error.code === "ENOENT"
+      ) {
+        throw new Error(`File not found: ${key}`);
+      }
+      throw error;
+    }
   }
 
   async deleteFiles(prefix: string): Promise<void> {
     validatePhotoKeyIfApplicable(prefix);
     const dirPath = this.resolvePath(prefix);
     await rm(dirPath, { recursive: true, force: true });
-  }
-
-  async fileExists(key: string): Promise<boolean> {
-    validatePhotoKeyIfApplicable(key);
-    try {
-      await access(this.resolvePath(key));
-      return true;
-    } catch {
-      return false;
-    }
   }
 
   async listFiles(prefix: string): Promise<string[]> {

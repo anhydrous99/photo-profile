@@ -1,6 +1,5 @@
 import * as cdk from "aws-cdk-lib/core";
 import { Construct } from "constructs";
-import * as path from "path";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as sqs from "aws-cdk-lib/aws-sqs";
 import * as iam from "aws-cdk-lib/aws-iam";
@@ -9,12 +8,9 @@ import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as logs from "aws-cdk-lib/aws-logs";
-import * as ecrAssets from "aws-cdk-lib/aws-ecr-assets";
 import * as events from "aws-cdk-lib/aws-events";
 import * as targets from "aws-cdk-lib/aws-events-targets";
 import { SqsEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
-
-export type ImageWorkerRuntime = "node" | "go";
 
 const MEDIA_CONVERT_ROLE_NAME = "PhotoProfileMediaConvertRole";
 
@@ -30,8 +26,6 @@ export interface PhotoProfileStackProps extends cdk.StackProps {
    */
   readonly dynamodbTablePrefix?: string;
 
-  readonly imageWorkerRuntime?: string;
-
   /**
    * Provision video transcoding infrastructure (MediaConvert role, completion
    * Lambda, EventBridge rule, and Vercel IAM grants).
@@ -40,24 +34,10 @@ export interface PhotoProfileStackProps extends cdk.StackProps {
   readonly videoEnabled?: boolean;
 }
 
-function validateImageWorkerRuntime(
-  runtime: string | undefined,
-): ImageWorkerRuntime {
-  const selectedRuntime = runtime ?? "node";
-
-  if (selectedRuntime === "node" || selectedRuntime === "go") {
-    return selectedRuntime;
-  }
-
-  throw new Error(
-    `Invalid IMAGE_WORKER_RUNTIME "${selectedRuntime}". Supported values: node, go.`,
-  );
-}
-
 export class PhotoProfileCdkStack extends cdk.Stack {
   public readonly queue: sqs.Queue;
   public readonly deadLetterQueue: sqs.Queue;
-  public readonly imageProcessor: lambda.Function | lambda.DockerImageFunction;
+  public readonly imageProcessor: lambda.Function;
   public readonly photosTable: dynamodb.Table;
   public readonly albumsTable: dynamodb.Table;
   public readonly albumPhotosTable: dynamodb.Table;
@@ -69,9 +49,6 @@ export class PhotoProfileCdkStack extends cdk.Stack {
     super(scope, id, props);
 
     const tablePrefix = props.dynamodbTablePrefix ?? "";
-    const imageWorkerRuntime = validateImageWorkerRuntime(
-      props.imageWorkerRuntime,
-    );
     const videoEnabled = props.videoEnabled ?? true;
 
     // DynamoDB Tables
@@ -157,8 +134,9 @@ export class PhotoProfileCdkStack extends cdk.Stack {
     });
 
     // S3 bucket policy for CloudFront access
-    // Includes both s3:GetObject (on bucket/*) and s3:ListBucket (on bucket)
-    // to enable proper 404 responses for missing objects
+    // Only processed/* is public: originals carry GPS data. No s3:ListBucket,
+    // which would let anyone list the bucket at the CDN root (missing files
+    // therefore return 403, not 404).
     new s3.CfnBucketPolicy(this, "BucketPolicy", {
       bucket: props.s3BucketName,
       policyDocument: {
@@ -171,21 +149,7 @@ export class PhotoProfileCdkStack extends cdk.Stack {
               Service: "cloudfront.amazonaws.com",
             },
             Action: "s3:GetObject",
-            Resource: `arn:aws:s3:::${props.s3BucketName}/*`,
-            Condition: {
-              StringEquals: {
-                "AWS:SourceArn": this.distribution.distributionArn,
-              },
-            },
-          },
-          {
-            Sid: "AllowCloudFrontListBucket",
-            Effect: "Allow",
-            Principal: {
-              Service: "cloudfront.amazonaws.com",
-            },
-            Action: "s3:ListBucket",
-            Resource: `arn:aws:s3:::${props.s3BucketName}`,
+            Resource: `arn:aws:s3:::${props.s3BucketName}/processed/*`,
             Condition: {
               StringEquals: {
                 "AWS:SourceArn": this.distribution.distributionArn,
@@ -228,45 +192,28 @@ export class PhotoProfileCdkStack extends cdk.Stack {
       LOG_LEVEL: "info",
       AUTH_SECRET: "dummy-not-used-by-lambda-at-all!",
       ADMIN_PASSWORD_HASH: "dummy-not-used-by-lambda",
-      IMAGE_WORKER_RUNTIME: imageWorkerRuntime,
     };
 
-    this.imageProcessor =
-      imageWorkerRuntime === "node"
-        ? new lambda.Function(this, "ImageProcessor", {
-            runtime: lambda.Runtime.NODEJS_22_X,
-            architecture: lambda.Architecture.ARM_64,
-            handler: "src/infrastructure/jobs/lambdaHandler.handler",
-            code: lambda.Code.fromAsset("../lambda-package"),
-            timeout: cdk.Duration.minutes(3),
-            memorySize: 2048,
-            ephemeralStorageSize: cdk.Size.mebibytes(1024),
-            environment: imageProcessorEnvironment,
-            description:
-              "Processes uploaded photos with Node/Sharp: generates derivatives, extracts EXIF data",
-            logGroup: imageProcessorLogGroup,
-          })
-        : new lambda.DockerImageFunction(this, "ImageProcessor", {
-            code: lambda.DockerImageCode.fromImageAsset(
-              path.join(__dirname, "../../lambda/go-image-processor"),
-              {
-                platform: ecrAssets.Platform.LINUX_ARM64,
-              },
-            ),
-            architecture: lambda.Architecture.ARM_64,
-            timeout: cdk.Duration.minutes(3),
-            memorySize: 2048,
-            ephemeralStorageSize: cdk.Size.mebibytes(1024),
-            environment: imageProcessorEnvironment,
-            description:
-              "Processes uploaded photos with Go/libvips: generates derivatives, extracts EXIF data",
-            logGroup: imageProcessorLogGroup,
-          });
+    this.imageProcessor = new lambda.Function(this, "ImageProcessor", {
+      runtime: lambda.Runtime.NODEJS_22_X,
+      architecture: lambda.Architecture.ARM_64,
+      handler: "src/infrastructure/jobs/lambdaHandler.handler",
+      code: lambda.Code.fromAsset("../lambda-package"),
+      timeout: cdk.Duration.minutes(3),
+      memorySize: 2048,
+      ephemeralStorageSize: cdk.Size.mebibytes(1024),
+      environment: imageProcessorEnvironment,
+      description:
+        "Processes uploaded photos with Node/Sharp: generates derivatives, extracts EXIF data",
+      logGroup: imageProcessorLogGroup,
+    });
 
     this.imageProcessor.addEventSource(
       new SqsEventSource(this.queue, {
         batchSize: 1,
         maxConcurrency: 2,
+        // Without this AWS ignores the handler's failure list: no retry, no DLQ
+        reportBatchItemFailures: true,
       }),
     );
 
@@ -315,13 +262,10 @@ export class PhotoProfileCdkStack extends cdk.Stack {
       }),
     );
 
-    // Vercel IAM user for app deployment
+    // Vercel IAM user for app deployment. Create its access key by hand
+    // (see README): a key made here would expose the secret in stack outputs.
     const vercelUser = new iam.User(this, "VercelAppUserV2", {
       userName: `${id}-vercel-app-v2`,
-    });
-
-    const vercelAccessKey = new iam.AccessKey(this, "VercelAppAccessKeyV2", {
-      user: vercelUser,
     });
 
     // S3 permissions (object-level)
@@ -552,16 +496,6 @@ export class PhotoProfileCdkStack extends cdk.Stack {
     new cdk.CfnOutput(this, "DLQUrl", {
       value: this.deadLetterQueue.queueUrl,
       description: "Dead letter queue URL",
-    });
-
-    new cdk.CfnOutput(this, "VercelAccessKeyId", {
-      value: vercelAccessKey.accessKeyId,
-      description: "Vercel IAM user access key ID",
-    });
-
-    new cdk.CfnOutput(this, "VercelSecretAccessKey", {
-      value: vercelAccessKey.secretAccessKey.unsafeUnwrap(),
-      description: "Vercel IAM user secret access key (store securely)",
     });
   }
 }

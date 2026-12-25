@@ -8,6 +8,7 @@ import {
   getPhotoRepository,
 } from "@/infrastructure/database/dynamodb/repositories";
 import { getImageUrl } from "@/infrastructure/storage";
+import { summarizeExif, toPhotoData } from "@/lib/photoData";
 
 export const revalidate = 300;
 
@@ -37,29 +38,16 @@ export async function generateMetadata({
     return { title: "Photo Not Found" };
   }
 
-  const photo = await photoRepo.findBySlugPrefix(slug);
+  const photo = (await getAlbumPhotos(id)).find((p) => p.id.startsWith(slug));
 
   if (!photo) {
     return { title: "Photo Not Found" };
   }
 
-  // Build description from EXIF data if available
-  let description = photo.description || `A photo from ${album.title}`;
-  if (photo.exifData) {
-    const exifParts: string[] = [];
-    if (photo.exifData.cameraModel) exifParts.push(photo.exifData.cameraModel);
-    if (photo.exifData.focalLength)
-      exifParts.push(`${photo.exifData.focalLength}mm`);
-    if (photo.exifData.aperture) exifParts.push(`f/${photo.exifData.aperture}`);
-    if (photo.exifData.shutterSpeed)
-      exifParts.push(photo.exifData.shutterSpeed);
-    if (photo.exifData.iso) exifParts.push(`ISO ${photo.exifData.iso}`);
-    if (exifParts.length > 0) {
-      description = photo.description
-        ? `${photo.description} — ${exifParts.join(" | ")}`
-        : `${album.title} — ${exifParts.join(" | ")}`;
-    }
-  }
+  const exif = summarizeExif(photo.exifData);
+  const description = exif
+    ? `${photo.description || album.title} — ${exif}`
+    : photo.description || `A photo from ${album.title}`;
 
   const ogImageUrl = getImageUrl(photo.id, "1200w.webp");
 
@@ -108,18 +96,7 @@ export default async function AlbumPhotoPage({ params }: PageProps) {
         title: album.title,
         description: album.description,
       }}
-      photos={photos.map((p) => ({
-        id: p.id,
-        title: p.title,
-        description: p.description,
-        originalFilename: p.originalFilename,
-        blurDataUrl: p.blurDataUrl,
-        exifData: p.exifData,
-        width: p.width,
-        height: p.height,
-        mediaType: p.mediaType,
-        durationMs: p.durationMs,
-      }))}
+      photos={photos.map(toPhotoData)}
       initialPhotoSlug={slug}
     />
   );

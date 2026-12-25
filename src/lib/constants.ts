@@ -8,28 +8,13 @@
 // ============================================================================
 
 /**
- * MIME types accepted for direct file uploads
- * Used in POST /api/admin/upload for multipart form uploads
- * Does NOT include image/heif (S3 presigned URLs only)
+ * MIME types accepted for photo uploads.
+ * No HEIC: the prebuilt Sharp binaries cannot decode it.
  */
 export const UPLOAD_MIME_TYPES = [
   "image/jpeg",
   "image/png",
   "image/webp",
-  "image/heic",
-] as const;
-
-/**
- * MIME types accepted for S3 presigned URL uploads and confirmation
- * Includes image/heif for Wave 2 S3 direct upload feature
- * Used in POST /api/admin/upload/presign and POST /api/admin/upload/confirm
- */
-export const PRESIGN_MIME_TYPES = [
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/heic",
-  "image/heif",
 ] as const;
 
 /**
@@ -205,32 +190,8 @@ export const RATE_LIMIT_REQUESTS = 5;
 export const RATE_LIMIT_WINDOW_SECONDS = 900;
 
 // ============================================================================
-// DYNAMODB BATCH OPERATIONS
-// ============================================================================
-
-/**
- * DynamoDB BatchWriteItem limit
- * AWS SDK enforces a maximum of 25 items per batch write request
- * Used when deleting or updating multiple photos
- */
-export const DYNAMODB_BATCH_SIZE = 25;
-
-/**
- * Batch limit multiplier for pagination queries
- * Fetches (limit + 1) * 3 items to account for filtering and pagination
- * Used in findPaginated() to ensure sufficient results after filtering
- */
-export const PAGINATION_BATCH_MULTIPLIER = 3;
-
-// ============================================================================
 // S3 STORAGE
 // ============================================================================
-
-/**
- * S3 GET operation timeout in milliseconds
- * 30 seconds for retrieving files from S3
- */
-export const S3_GET_TIMEOUT_MS = 30_000;
 
 /**
  * S3 presigned URL expiry in seconds

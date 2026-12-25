@@ -1,4 +1,4 @@
-import sharp, { type Metadata } from "sharp";
+import sharp from "sharp";
 import fs from "fs/promises";
 import path from "path";
 import {
@@ -10,23 +10,13 @@ import {
 } from "@/lib/constants";
 
 /**
- * Get metadata from an image file
- *
- * @param inputPath - Path to the image file
- * @returns Sharp metadata including width, height, format, etc.
- */
-export async function getImageMetadata(inputPath: string): Promise<Metadata> {
-  return sharp(inputPath).metadata();
-}
-
-/**
  * Generate derivative images in multiple sizes and formats
  *
- * Creates WebP and AVIF versions at each thumbnail size smaller than the original.
+ * Always writes every size in both formats, so any derivative URL works.
  * Handles:
  * - EXIF orientation auto-correction via rotate()
- * - sRGB color profile preservation via withMetadata()
- * - No upscaling (skips sizes larger than original)
+ * - sRGB color profile preservation via withIccProfile()
+ * - No upscaling (sizes above the original keep the original width)
  *
  * Output files:
  * - {width}w.webp - WebP format for broad browser support
@@ -43,22 +33,14 @@ export async function generateDerivatives(
   // Ensure output directory exists
   await fs.mkdir(outputDir, { recursive: true });
 
-  // Get original metadata to check dimensions
-  const metadata = await getImageMetadata(inputPath);
-  const originalWidth = metadata.width ?? 0;
-
   const generatedPaths: string[] = [];
 
   for (const width of THUMBNAIL_SIZES) {
-    // Skip if original is smaller than target (don't upscale)
-    if (originalWidth < width) {
-      continue;
-    }
-
     // Create Sharp pipeline with:
     // - rotate(): auto-orient from EXIF (CRITICAL - prevents rotated thumbnails)
     // - resize(): fit inside target width, maintain aspect ratio
-    // - withMetadata(): preserve sRGB ICC profile (CRITICAL - prevents color shift)
+    // - withIccProfile(): keep sRGB ICC profile (CRITICAL - prevents color shift).
+    //   Not withMetadata(), which also copies EXIF with GPS into public files.
     const pipeline = sharp(inputPath)
       .rotate()
       .resize(width, null, {
@@ -66,7 +48,7 @@ export async function generateDerivatives(
         withoutEnlargement: true,
         kernel: "lanczos3",
       })
-      .withMetadata();
+      .withIccProfile("srgb");
 
     // Generate WebP output
     const webpPath = path.join(outputDir, `${width}w.webp`);

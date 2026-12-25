@@ -55,8 +55,6 @@ interface AlbumValues {
   coverPhotoId: string | null;
   sortOrder: number;
   isPublished: number;
-  photoCount: number;
-  firstReadyPhotoId: string | null;
   createdAt: number;
   updatedAt: number;
   _type: string;
@@ -84,8 +82,6 @@ function makeAlbumValues(
     coverPhotoId: overrides.coverPhotoId ?? null,
     sortOrder: overrides.sortOrder ?? 0,
     isPublished: (overrides.isPublished ?? false) ? 1 : 0,
-    photoCount: 0,
-    firstReadyPhotoId: null,
     createdAt: createdAt.getTime(),
     updatedAt: createdAt.getTime(),
     _type: "ALBUM",
@@ -104,18 +100,25 @@ async function insertAlbum(album: AlbumValues): Promise<void> {
 
 /** Clean all items from all tables between tests */
 async function cleanAllTables(): Promise<void> {
-  // Clean Photos
-  const photosResult = await docClient.send(
-    new ScanCommand({ TableName: TABLE_NAMES.PHOTOS }),
-  );
-  for (const item of photosResult.Items ?? []) {
-    await docClient.send(
-      new DeleteCommand({
+  // Clean Photos (one scan returns at most 1 MB)
+  let lastKey: Record<string, unknown> | undefined;
+  do {
+    const photosResult = await docClient.send(
+      new ScanCommand({
         TableName: TABLE_NAMES.PHOTOS,
-        Key: { id: item.id },
+        ExclusiveStartKey: lastKey,
       }),
     );
-  }
+    for (const item of photosResult.Items ?? []) {
+      await docClient.send(
+        new DeleteCommand({
+          TableName: TABLE_NAMES.PHOTOS,
+          Key: { id: item.id },
+        }),
+      );
+    }
+    lastKey = photosResult.LastEvaluatedKey;
+  } while (lastKey);
 
   // Clean Albums
   const albumsResult = await docClient.send(
@@ -187,22 +190,6 @@ describe("DynamoDBPhotoRepository", () => {
       expect(result).toBeNull();
     });
 
-    it("findAll() returns all saved photos", async () => {
-      const p1 = makePhoto();
-      const p2 = makePhoto();
-      const p3 = makePhoto();
-      await repo.save(p1);
-      await repo.save(p2);
-      await repo.save(p3);
-
-      const results = await repo.findAll();
-      expect(results).toHaveLength(3);
-      const ids = results.map((r) => r.id);
-      expect(ids).toContain(p1.id);
-      expect(ids).toContain(p2.id);
-      expect(ids).toContain(p3.id);
-    });
-
     it("save() on existing ID performs upsert", async () => {
       const photo = makePhoto({ description: "original" });
       await repo.save(photo);
@@ -224,7 +211,7 @@ describe("DynamoDBPhotoRepository", () => {
       expect(await repo.findById(photo.id)).toBeNull();
     });
 
-    it("delete() cascades to AlbumPhotos and updates Album counts", async () => {
+    it("delete() cascades to AlbumPhotos", async () => {
       const photo = makePhoto({ status: "ready" });
       await repo.save(photo);
 
@@ -232,16 +219,6 @@ describe("DynamoDBPhotoRepository", () => {
       await insertAlbum(album);
 
       await repo.addToAlbum(photo.id, album.id);
-
-      // Verify album has photo count
-      const albumsBefore = await docClient.send(
-        new ScanCommand({
-          TableName: TABLE_NAMES.ALBUMS,
-          FilterExpression: "id = :id",
-          ExpressionAttributeValues: { ":id": album.id },
-        }),
-      );
-      expect(albumsBefore.Items?.[0]?.photoCount).toBe(1);
 
       // Delete photo - should cascade
       await repo.delete(photo.id);
@@ -255,16 +232,6 @@ describe("DynamoDBPhotoRepository", () => {
         }),
       );
       expect(albumPhotos.Items ?? []).toHaveLength(0);
-
-      // Verify album photo count is decremented
-      const albumsAfter = await docClient.send(
-        new ScanCommand({
-          TableName: TABLE_NAMES.ALBUMS,
-          FilterExpression: "id = :id",
-          ExpressionAttributeValues: { ":id": album.id },
-        }),
-      );
-      expect(albumsAfter.Items?.[0]?.photoCount).toBe(0);
     });
 
     it("delete() cascades across multiple albums", async () => {
@@ -334,36 +301,6 @@ describe("DynamoDBPhotoRepository", () => {
       expect(await repo.getAlbumIds(photo.id)).toHaveLength(0);
     });
 
-    it("removeFromAlbum() decrements album photoCount", async () => {
-      const photo = makePhoto();
-      await repo.save(photo);
-      const album = makeAlbumValues();
-      await insertAlbum(album);
-
-      await repo.addToAlbum(photo.id, album.id);
-
-      // Verify photo count incremented
-      let albumData = await docClient.send(
-        new ScanCommand({
-          TableName: TABLE_NAMES.ALBUMS,
-          FilterExpression: "id = :id",
-          ExpressionAttributeValues: { ":id": album.id },
-        }),
-      );
-      expect(albumData.Items?.[0]?.photoCount).toBe(1);
-
-      await repo.removeFromAlbum(photo.id, album.id);
-
-      albumData = await docClient.send(
-        new ScanCommand({
-          TableName: TABLE_NAMES.ALBUMS,
-          FilterExpression: "id = :id",
-          ExpressionAttributeValues: { ":id": album.id },
-        }),
-      );
-      expect(albumData.Items?.[0]?.photoCount).toBe(0);
-    });
-
     it("findByAlbumId() returns photos ordered by sortOrder", async () => {
       const p1 = makePhoto();
       const p2 = makePhoto();
@@ -386,6 +323,50 @@ describe("DynamoDBPhotoRepository", () => {
       expect(results[0].id).toBe(p3.id);
       expect(results[1].id).toBe(p1.id);
       expect(results[2].id).toBe(p2.id);
+    });
+
+    it("addToAlbum() appends after the highest sortOrder, wherever it is stored", async () => {
+      const album = makeAlbumValues();
+      await insertAlbum(album);
+
+      // Rows are stored by photoId, so these ids put the newest row first
+      const ids = ["ccc", "bbb", "aaa", "ddd"];
+      for (const id of ids) {
+        await repo.save(makePhoto({ id }));
+        await repo.addToAlbum(id, album.id);
+      }
+
+      const results = await repo.findByAlbumId(album.id);
+      expect(results.map((p) => p.id)).toEqual(ids);
+    });
+
+    it("addToAlbum() does not create a missing album", async () => {
+      const photo = makePhoto();
+      await repo.save(photo);
+
+      await repo.addToAlbum(photo.id, "deleted-album");
+
+      const albums = await docClient.send(
+        new ScanCommand({ TableName: TABLE_NAMES.ALBUMS }),
+      );
+      expect(albums.Items ?? []).toHaveLength(0);
+    });
+
+    it("updatePhotoSortOrders() does not re-add removed photos", async () => {
+      const album = makeAlbumValues();
+      await insertAlbum(album);
+      const kept = makePhoto();
+      const removed = makePhoto();
+      for (const photo of [kept, removed]) {
+        await repo.save(photo);
+        await repo.addToAlbum(photo.id, album.id);
+      }
+      await repo.removeFromAlbum(removed.id, album.id);
+
+      await repo.updatePhotoSortOrders(album.id, [removed.id, kept.id]);
+
+      const results = await repo.findByAlbumId(album.id);
+      expect(results.map((p) => p.id)).toEqual([kept.id]);
     });
 
     it("findByAlbumId() returns empty array for album with no photos", async () => {
@@ -629,103 +610,6 @@ describe("DynamoDBPhotoRepository", () => {
     });
   });
 
-  // ---- findBySlugPrefix ----
-
-  describe("findBySlugPrefix", () => {
-    it("finds photo by ID prefix", async () => {
-      const photo = makePhoto({ id: "abcdef12-3456-7890-abcd-ef1234567890" });
-      await repo.save(photo);
-
-      const result = await repo.findBySlugPrefix("abcdef12");
-      expect(result).not.toBeNull();
-      expect(result!.id).toBe(photo.id);
-    });
-
-    it("returns null for non-matching prefix", async () => {
-      const photo = makePhoto();
-      await repo.save(photo);
-
-      const result = await repo.findBySlugPrefix("zzzzz");
-      expect(result).toBeNull();
-    });
-
-    it("finds photo among many items", async () => {
-      const ids = [
-        "bbbbbbbb-0001-0000-0000-000000000000",
-        "cccccccc-0001-0000-0000-000000000000",
-        "dddddddd-0001-0000-0000-000000000000",
-        "eeeeeeee-0001-0000-0000-000000000000",
-        "ffffffff-0001-0000-0000-000000000000",
-        "11111111-0001-0000-0000-000000000000",
-        "22222222-0001-0000-0000-000000000000",
-        "33333333-0001-0000-0000-000000000000",
-        "44444444-0001-0000-0000-000000000000",
-        "55555555-0001-0000-0000-000000000000",
-        "aaaaaaaa-0001-0000-0000-000000000000",
-      ];
-
-      for (const id of ids) {
-        await repo.save(makePhoto({ id }));
-      }
-
-      const result = await repo.findBySlugPrefix("aaaaaaaa");
-      expect(result).not.toBeNull();
-      expect(result!.id.startsWith("aaaaaaaa")).toBe(true);
-    });
-
-    it("slug attribute is persisted on save", async () => {
-      const photo = makePhoto({ id: "12345678-abcd-ef01-2345-678901234567" });
-      await repo.save(photo);
-
-      const raw = await docClient.send(
-        new GetCommand({
-          TableName: TABLE_NAMES.PHOTOS,
-          Key: { id: photo.id },
-        }),
-      );
-
-      expect(raw.Item).toBeDefined();
-      expect(raw.Item?.slug).toBe("12345678");
-    });
-
-    it("returns null for non-matching 8-char slug", async () => {
-      const photo = makePhoto({ id: "aabbccdd-1234-5678-abcd-ef0123456789" });
-      await repo.save(photo);
-
-      const exact = await repo.findBySlugPrefix("aabbccdd");
-      expect(exact).not.toBeNull();
-      expect(exact!.id).toBe(photo.id);
-
-      const short = await repo.findBySlugPrefix("aabbcc");
-      expect(short).toBeNull();
-    });
-  });
-
-  // ---- findByStatus ----
-
-  describe("findByStatus", () => {
-    it("returns only photos with matching status", async () => {
-      const ready = makePhoto({ status: "ready" });
-      const processing = makePhoto({ status: "processing" });
-      const error = makePhoto({ status: "error" });
-      await repo.save(ready);
-      await repo.save(processing);
-      await repo.save(error);
-
-      const results = await repo.findByStatus("ready");
-      expect(results).toHaveLength(1);
-      expect(results[0].id).toBe(ready.id);
-    });
-
-    it("returns empty array when no photos match status", async () => {
-      const photo = makePhoto({ status: "ready" });
-      await repo.save(photo);
-
-      const results = await repo.findByStatus("error");
-      expect(results).toHaveLength(0);
-    });
-  });
-
   // ---- findStaleProcessing ----
 
   describe("findStaleProcessing", () => {
@@ -761,177 +645,6 @@ describe("DynamoDBPhotoRepository", () => {
 
       const results = await repo.findStaleProcessing(30000);
       expect(results).toHaveLength(0);
-    });
-  });
-
-  // ---- findRandomFromPublishedAlbums ----
-
-  describe("findRandomFromPublishedAlbums", () => {
-    it("returns only photos from published albums with status ready", async () => {
-      const readyPhoto = makePhoto({ status: "ready" });
-      const processingPhoto = makePhoto({ status: "processing" });
-      await repo.save(readyPhoto);
-      await repo.save(processingPhoto);
-
-      const publishedAlbum = makeAlbumValues({ isPublished: true });
-      const unpublishedAlbum = makeAlbumValues({ isPublished: false });
-      await insertAlbum(publishedAlbum);
-      await insertAlbum(unpublishedAlbum);
-
-      // readyPhoto in published album
-      await repo.addToAlbum(readyPhoto.id, publishedAlbum.id);
-      // processingPhoto in published album (should be excluded by status)
-      await repo.addToAlbum(processingPhoto.id, publishedAlbum.id);
-
-      // Create another ready photo only in unpublished album
-      const unpublishedPhoto = makePhoto({ status: "ready" });
-      await repo.save(unpublishedPhoto);
-      await repo.addToAlbum(unpublishedPhoto.id, unpublishedAlbum.id);
-
-      const results = await repo.findRandomFromPublishedAlbums(10);
-      expect(results).toHaveLength(1);
-      expect(results[0].id).toBe(readyPhoto.id);
-    });
-
-    it("respects the limit parameter", async () => {
-      const album = makeAlbumValues({ isPublished: true });
-      await insertAlbum(album);
-
-      // Add 5 ready photos to published album
-      for (let i = 0; i < 5; i++) {
-        const photo = makePhoto({ status: "ready" });
-        await repo.save(photo);
-        await repo.addToAlbum(photo.id, album.id);
-      }
-
-      const results = await repo.findRandomFromPublishedAlbums(2);
-      expect(results).toHaveLength(2);
-    });
-
-    it("returns empty array when no published albums exist", async () => {
-      const results = await repo.findRandomFromPublishedAlbums(10);
-      expect(results).toHaveLength(0);
-    });
-
-    it("deduplicates photos in multiple published albums", async () => {
-      const photo = makePhoto({ status: "ready" });
-      await repo.save(photo);
-
-      const album1 = makeAlbumValues({ isPublished: true, sortOrder: 0 });
-      const album2 = makeAlbumValues({ isPublished: true, sortOrder: 1 });
-      await insertAlbum(album1);
-      await insertAlbum(album2);
-
-      // Same photo in both albums
-      await repo.addToAlbum(photo.id, album1.id);
-      await repo.addToAlbum(photo.id, album2.id);
-
-      const results = await repo.findRandomFromPublishedAlbums(10);
-      expect(results).toHaveLength(1);
-      expect(results[0].id).toBe(photo.id);
-    });
-
-    describe("weighted mode", () => {
-      it("returns photos when weighted option is true", async () => {
-        const album0 = makeAlbumValues({
-          isPublished: true,
-          sortOrder: 0,
-        });
-        const album1 = makeAlbumValues({
-          isPublished: true,
-          sortOrder: 1,
-        });
-        const album2 = makeAlbumValues({
-          isPublished: true,
-          sortOrder: 2,
-        });
-        await insertAlbum(album0);
-        await insertAlbum(album1);
-        await insertAlbum(album2);
-
-        const photo0 = makePhoto({ status: "ready" });
-        const photo1 = makePhoto({ status: "ready" });
-        const photo2 = makePhoto({ status: "ready" });
-        await repo.save(photo0);
-        await repo.save(photo1);
-        await repo.save(photo2);
-
-        await repo.addToAlbum(photo0.id, album0.id);
-        await repo.addToAlbum(photo1.id, album1.id);
-        await repo.addToAlbum(photo2.id, album2.id);
-
-        const results = await repo.findRandomFromPublishedAlbums(10, {
-          weighted: true,
-        });
-        expect(results).toHaveLength(3);
-
-        const resultIds = results.map((p) => p.id).sort();
-        const expectedIds = [photo0.id, photo1.id, photo2.id].sort();
-        expect(resultIds).toEqual(expectedIds);
-      });
-
-      it("handles single published album without error", async () => {
-        const album = makeAlbumValues({ isPublished: true });
-        await insertAlbum(album);
-
-        const photos = [
-          makePhoto({ status: "ready" }),
-          makePhoto({ status: "ready" }),
-          makePhoto({ status: "ready" }),
-        ];
-        for (const photo of photos) {
-          await repo.save(photo);
-          await repo.addToAlbum(photo.id, album.id);
-        }
-
-        const results = await repo.findRandomFromPublishedAlbums(10, {
-          weighted: true,
-        });
-        expect(results).toHaveLength(3);
-      });
-
-      it("deduplicates photos across multiple albums in weighted mode", async () => {
-        const photo = makePhoto({ status: "ready" });
-        await repo.save(photo);
-
-        const album1 = makeAlbumValues({
-          isPublished: true,
-          sortOrder: 0,
-        });
-        const album2 = makeAlbumValues({
-          isPublished: true,
-          sortOrder: 1,
-        });
-        await insertAlbum(album1);
-        await insertAlbum(album2);
-
-        await repo.addToAlbum(photo.id, album1.id);
-        await repo.addToAlbum(photo.id, album2.id);
-
-        const results = await repo.findRandomFromPublishedAlbums(10, {
-          weighted: true,
-        });
-        expect(results).toHaveLength(1);
-        expect(results[0].id).toBe(photo.id);
-      });
-
-      it("uses uniform shuffle when options is undefined (backward compatibility)", async () => {
-        const album = makeAlbumValues({ isPublished: true });
-        await insertAlbum(album);
-
-        const photos = [
-          makePhoto({ status: "ready" }),
-          makePhoto({ status: "ready" }),
-          makePhoto({ status: "ready" }),
-        ];
-        for (const photo of photos) {
-          await repo.save(photo);
-          await repo.addToAlbum(photo.id, album.id);
-        }
-
-        const results = await repo.findRandomFromPublishedAlbums(3);
-        expect(results).toHaveLength(3);
-      });
     });
   });
 
@@ -1142,6 +855,28 @@ describe("DynamoDBPhotoRepository", () => {
       expect(result.data[0].status).toBe("ready");
       expect(result.data[1].status).toBe("ready");
     });
+
+    it.each([undefined, "ready" as const])(
+      "returns a full page when it is over the 1 MB query limit (status %s)",
+      async (status) => {
+        for (let i = 1; i <= 5; i++) {
+          await repo.save(
+            makePhoto({
+              blurDataUrl: "x".repeat(350_000),
+              createdAt: new Date(`2024-01-0${i}T00:00:00Z`),
+            }),
+          );
+        }
+
+        const all = await repo.findPaginated({ limit: 10, status });
+        expect(all.data).toHaveLength(5);
+        expect(all.nextCursor).toBeNull();
+
+        const page = await repo.findPaginated({ limit: 4, status });
+        expect(page.data).toHaveLength(4);
+        expect(page.nextCursor).not.toBeNull();
+      },
+    );
 
     it("returns empty data and null nextCursor when no photos exist", async () => {
       const result = await repo.findPaginated({ limit: 10 });

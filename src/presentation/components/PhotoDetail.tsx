@@ -27,7 +27,9 @@ interface PhotoDetailProps {
 export function PhotoDetail({ photo }: PhotoDetailProps) {
   const router = useRouter();
   const [description, setDescription] = useState(photo.description ?? "");
-  const [originalDescription] = useState(photo.description ?? "");
+  const [savedDescription, setSavedDescription] = useState(
+    photo.description ?? "",
+  );
   const [saveStatus, setSaveStatus] = useState<
     "idle" | "saving" | "saved" | "error"
   >("idle");
@@ -35,10 +37,12 @@ export function PhotoDetail({ photo }: PhotoDetailProps) {
 
   const handleDescriptionBlur = async () => {
     // Only save if value changed
-    if (description === originalDescription) {
+    if (description === savedDescription) {
       return;
     }
 
+    // Set before the response, so undoing the edit meanwhile is saved too
+    setSavedDescription(description);
     setSaveStatus("saving");
 
     try {
@@ -56,6 +60,10 @@ export function PhotoDetail({ photo }: PhotoDetailProps) {
       // Clear "Saved" indicator after 2 seconds
       setTimeout(() => setSaveStatus("idle"), 2000);
     } catch {
+      // Unless a newer save has started meanwhile
+      setSavedDescription((current) =>
+        current === description ? savedDescription : current,
+      );
       setSaveStatus("error");
       // Clear error after 3 seconds
       setTimeout(() => setSaveStatus("idle"), 3000);

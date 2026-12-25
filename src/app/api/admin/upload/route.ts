@@ -62,7 +62,7 @@ export async function POST(request: NextRequest) {
         )
       ) {
         return errorResponse(
-          `Invalid file type: ${file.type}. Allowed: JPEG, PNG, WebP, HEIC`,
+          `Invalid file type: ${file.type}. Allowed: JPEG, PNG, WebP`,
           400,
         );
       }
@@ -90,7 +90,7 @@ export async function POST(request: NextRequest) {
       };
       await photoRepository.save(photo);
 
-      // Enqueue processing job (gracefully handle Redis unavailable)
+      // Enqueue processing job (photo stays saved if this fails)
       try {
         await enqueueWithTimeout(
           enqueueImageProcessing(photoId, filePath),

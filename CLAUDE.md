@@ -73,7 +73,7 @@ The codebase follows Clean Architecture with four layers under `src/`:
 
 **Auth flow**: `proxy.ts` (Edge) checks cookie existence on `/admin/*` routes, returning 404 if missing (hides admin panel). The `(protected)/layout.tsx` Server Component performs full JWT verification. Never use `middleware.ts` — this project uses `proxy.ts` (Next.js 16 proxy pattern).
 
-**Image pipeline**: Upload saves original to `storage/originals/{photoId}/` (or S3), enqueues a message to SQS. An AWS Lambda function (deployed via CDK in `photo-profile-cdk/`) processes the queue, generating WebP + AVIF derivatives at [300, 600, 1200, 2400] widths using Sharp. Processed files go to `storage/processed/{photoId}/{width}w.{format}` (or S3). The image API route (`/api/images/[photoId]/[filename]`) serves them with immutable caching.
+**Image pipeline**: Upload saves original to `storage/originals/{photoId}/` (or S3), enqueues a message to SQS. An AWS Lambda function (deployed via CDK in `photo-profile-cdk/`) processes the queue, generating WebP + AVIF derivatives at [300, 600, 1200, 2400] widths using Sharp. Processed files go to `storage/processed/{photoId}/{width}w.{format}` (or S3). The image API route (`/api/images/[photoId]/[filename]`) serves them with immutable caching. With filesystem storage there is no SQS or Lambda: `enqueueImageProcessing` runs the same job inside the Next.js server.
 
 **Data access**: Repository pattern — domain interfaces in `domain/repositories/`, DynamoDB implementations in `infrastructure/database/dynamodb/repositories/`. Repositories are instantiated at module scope in server components and API routes.
 
@@ -120,7 +120,7 @@ The codebase follows Clean Architecture with four layers under `src/`:
 ## Anti-Patterns — Never Do
 
 - **Never** remove `.rotate()` from Sharp pipelines — images render with wrong orientation
-- **Never** remove `.withMetadata()` from Sharp — colors shift (loses sRGB ICC profile)
+- **Never** remove `.withIccProfile("srgb")` from Sharp — colors shift. **Never** use `.withMetadata()` there — it copies GPS and other EXIF into public files
 - **Never** access GPS/camera serial/software EXIF tags — privacy policy, only 11 safe fields allowed
 - **Never** use `middleware.ts` — project uses `proxy.ts` (Next.js 16 proxy pattern)
 - **Never** add `@ts-ignore`, `@ts-expect-error`, or `as any`

@@ -7,7 +7,7 @@ import { s3Client } from "@/infrastructure/storage/s3Client";
 import { env } from "@/infrastructure/config/env";
 import type { Photo } from "@/domain/entities";
 import { logger } from "@/infrastructure/logging/logger";
-import { PRESIGN_MIME_TYPES, ENQUEUE_TIMEOUT_MS } from "@/lib/constants";
+import { UPLOAD_MIME_TYPES, ENQUEUE_TIMEOUT_MS } from "@/lib/constants";
 import { enqueueWithTimeout } from "@/lib/enqueueWithTimeout";
 import { serializeError } from "@/lib/serializeError";
 import {
@@ -58,17 +58,21 @@ export async function POST(request: NextRequest) {
 
         if (
           !headResult.ContentType ||
-          !PRESIGN_MIME_TYPES.includes(
-            headResult.ContentType as (typeof PRESIGN_MIME_TYPES)[number],
+          !UPLOAD_MIME_TYPES.includes(
+            headResult.ContentType as (typeof UPLOAD_MIME_TYPES)[number],
           )
         ) {
           return errorResponse(
-            `Invalid file type: ${headResult.ContentType}. Allowed: JPEG, PNG, WebP, HEIC, HEIF`,
+            `Invalid file type: ${headResult.ContentType}. Allowed: JPEG, PNG, WebP`,
             400,
           );
         }
       } catch (error) {
-        if (error instanceof Error && error.name === "NoSuchKey") {
+        // HeadObject reports a missing file as NotFound, not NoSuchKey
+        if (
+          error instanceof Error &&
+          (error.name === "NotFound" || error.name === "NoSuchKey")
+        ) {
           return errorResponse("File not found in S3", 400);
         }
         throw error;

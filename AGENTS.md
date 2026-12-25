@@ -135,7 +135,7 @@ src/
 ## ANTI-PATTERNS — NEVER DO
 
 - **Never** remove `.rotate()` from Sharp pipelines — images render with wrong orientation
-- **Never** remove `.withMetadata()` from Sharp — colors shift (loses sRGB ICC profile)
+- **Never** remove `.withIccProfile("srgb")` from Sharp — colors shift. **Never** use `.withMetadata()` there — it copies GPS and other EXIF into public files
 - **Never** access GPS/camera serial/software EXIF tags — privacy policy, only 11 fields allowed
 - **Never** use `middleware.ts` — project uses `proxy.ts` (Next.js 16 proxy pattern)
 - **Never** add `@ts-ignore`, `@ts-expect-error`, or `as any`
@@ -166,6 +166,6 @@ These are the ONLY acceptable non-strict type patterns in the codebase:
 - **Docker**: Multi-stage Dockerfile + docker-compose (web, worker, redis, dynamodb-local). Output: standalone.
 - **Upstash Redis**: Required for rate limiting (serverless-compatible).
 - **S3 + CloudFront**: Optional storage backend; filesystem is the default.
-- **Lambda + SQS**: Image processing queue for Vercel deployment. Lambda handler at `src/infrastructure/jobs/lambdaHandler.ts`.
+- **Lambda + SQS**: Image processing queue for Vercel deployment. Filesystem storage processes photos inside the Next.js server instead. Lambda handler at `src/infrastructure/jobs/lambdaHandler.ts`.
 - **CDK**: `photo-profile-cdk/` — AWS CDK stack (Lambda, SQS, DLQ, IAM). Jest for tests.
 - **Admin password**: `npx tsx scripts/hash-password.ts <password>` → set `ADMIN_PASSWORD_HASH` env var.

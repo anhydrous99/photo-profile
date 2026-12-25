@@ -82,7 +82,8 @@ export function AdminDashboardClient({
     if (!nextCursor) return;
     setSelectedIds(new Set());
 
-    const currentCursor = searchParams.get("cursor") ?? "";
+    // Page 1 has no cursor, and an empty entry would be lost in the URL
+    const currentCursor = searchParams.get("cursor") ?? "first";
     const newHistory = [...cursorHistory, currentCursor];
 
     router.push(
@@ -104,7 +105,7 @@ export function AdminDashboardClient({
 
     router.push(
       buildUrl({
-        cursor: previousCursor || undefined,
+        cursor: previousCursor === "first" ? undefined : previousCursor,
         cursorHistory: newHistory,
         status: statusFilter === "all" ? undefined : statusFilter,
         album: albumFilter === "all" ? undefined : albumFilter,

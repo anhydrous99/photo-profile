@@ -122,15 +122,3 @@ export function successResponse(
 export function noContentResponse(): NextResponse {
   return new NextResponse(null, { status: 204 });
 }
-
-// ============================================================================
-// Cache Headers
-// ============================================================================
-
-/**
- * Cache headers for immutable processed image derivatives.
- * 1 year — derivatives never change (new upload = new photoId).
- */
-export const CACHE_HEADERS_IMMUTABLE: Record<string, string> = {
-  "Cache-Control": "public, max-age=31536000, immutable",
-};

@@ -32,9 +32,7 @@ describe("FilesystemStorageAdapter", () => {
     expect(_).toBeDefined();
     expect(typeof _.saveFile).toBe("function");
     expect(typeof _.getFile).toBe("function");
-    expect(typeof _.getFileStream).toBe("function");
     expect(typeof _.deleteFiles).toBe("function");
-    expect(typeof _.fileExists).toBe("function");
     expect(typeof _.listFiles).toBe("function");
   });
 
@@ -91,45 +89,9 @@ describe("FilesystemStorageAdapter", () => {
     });
 
     it("should throw if file does not exist", async () => {
-      const key = "originals/nonexistent/original.jpg";
-      await expect(adapter.getFile(key)).rejects.toThrow();
-    });
-  });
-
-  describe("getFileStream", () => {
-    it("should return a ReadableStream for an existing file", async () => {
-      const key = "originals/550e8400-e29b-41d4-a716-446655440000/original.jpg";
-      const data = Buffer.from("stream test data");
-      const filePath = join(testDir, key);
-      await mkdir(
-        join(testDir, "originals/550e8400-e29b-41d4-a716-446655440000"),
-        {
-          recursive: true,
-        },
-      );
-      await writeFile(filePath, data);
-
-      const stream = await adapter.getFileStream(key);
-      expect(stream).toBeInstanceOf(ReadableStream);
-
-      const reader = stream.getReader();
-      const chunks: Uint8Array[] = [];
-      let done = false;
-      while (!done) {
-        const result = await reader.read();
-        if (result.done) {
-          done = true;
-        } else {
-          chunks.push(result.value);
-        }
-      }
-      const collected = Buffer.concat(chunks);
-      expect(collected).toEqual(data);
-    });
-
-    it("should throw if file does not exist", async () => {
-      const key = "originals/nonexistent/original.jpg";
-      await expect(adapter.getFileStream(key)).rejects.toThrow();
+      const key = "originals/00000000-0000-4000-8000-000000000000/original.jpg";
+      // The image route turns this message into a 404
+      await expect(adapter.getFile(key)).rejects.toThrow(/^File not found/);
     });
   });
 
@@ -151,30 +113,6 @@ describe("FilesystemStorageAdapter", () => {
     it("should not throw if prefix directory does not exist", async () => {
       const prefix = "nonexistent/path";
       await expect(adapter.deleteFiles(prefix)).resolves.toBeUndefined();
-    });
-  });
-
-  describe("fileExists", () => {
-    it("should return true for existing file", async () => {
-      const key = "originals/550e8400-e29b-41d4-a716-446655440000/original.jpg";
-      const filePath = join(testDir, key);
-      await mkdir(
-        join(testDir, "originals/550e8400-e29b-41d4-a716-446655440000"),
-        {
-          recursive: true,
-        },
-      );
-      await writeFile(filePath, "exists");
-
-      const result = await adapter.fileExists(key);
-      expect(result).toBe(true);
-    });
-
-    it("should return false for nonexistent file", async () => {
-      const result = await adapter.fileExists(
-        "originals/550e8400-e29b-41d4-a716-446655440001/original.jpg",
-      );
-      expect(result).toBe(false);
     });
   });
 
@@ -259,6 +197,15 @@ describe("FilesystemStorageAdapter", () => {
       await adapter.saveFile(key, data, "image/jpeg");
       const result = await adapter.getFile(key);
       expect(result).toEqual(data);
+    });
+
+    it("should reject paths outside the storage directory", async () => {
+      const id = "550e8400-e29b-41d4-a716-446655440000";
+      for (const key of ["../secret", `originals/${id}/../../../secret`]) {
+        await expect(adapter.getFile(key)).rejects.toThrow(
+          "outside the storage directory",
+        );
+      }
     });
 
     it("should not validate UUIDs for non-photo paths", async () => {

@@ -180,9 +180,7 @@ export async function uploadFileViaPresign(params: {
   signal?: AbortSignal;
 }): Promise<{ photoId: string; status: string }> {
   const { file, onProgress, signal } = params;
-  // Some OS/browser combos report an empty type for HEIC
-  const contentType =
-    file.type || (/\.heic$/i.test(file.name) ? "image/heic" : "");
+  const contentType = file.type;
 
   const presignResponse = await fetch("/api/admin/upload/presign", {
     method: "POST",

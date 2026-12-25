@@ -1,7 +1,6 @@
 import {
   PutObjectCommand,
   GetObjectCommand,
-  HeadObjectCommand,
   ListObjectsV2Command,
   DeleteObjectsCommand,
 } from "@aws-sdk/client-s3";
@@ -12,12 +11,8 @@ import type { StorageAdapter } from "./types";
 
 const GET_TIMEOUT_MS = 30_000;
 
-function isS3Error(error: unknown, ...names: string[]): boolean {
-  return (
-    error instanceof Error &&
-    names.includes((error as Error & { name: string }).name)
-  );
-}
+// DeleteObjects accepts at most 1000 keys per request
+const DELETE_BATCH_SIZE = 1000;
 
 export class S3StorageAdapter implements StorageAdapter {
   private readonly bucket: string;
@@ -62,7 +57,7 @@ export class S3StorageAdapter implements StorageAdapter {
       const bytes = await response.Body.transformToByteArray();
       return Buffer.from(bytes);
     } catch (error) {
-      if (isS3Error(error, "NoSuchKey")) {
+      if (error instanceof Error && error.name === "NoSuchKey") {
         throw new Error(`File not found: ${key}`);
       }
       throw error;
@@ -71,60 +66,29 @@ export class S3StorageAdapter implements StorageAdapter {
     }
   }
 
-  async getFileStream(key: string): Promise<ReadableStream> {
-    try {
-      const response = await s3Client.send(
-        new GetObjectCommand({
-          Bucket: this.bucket,
-          Key: key,
-        }),
-      );
-
-      if (!response.Body) {
-        throw new Error(`Empty response body for key: ${key}`);
-      }
-
-      return response.Body.transformToWebStream() as ReadableStream;
-    } catch (error) {
-      if (isS3Error(error, "NoSuchKey")) {
-        throw new Error(`File not found: ${key}`);
-      }
-      throw error;
-    }
-  }
-
   async deleteFiles(prefix: string): Promise<void> {
     const objects = await this.listAllObjects(prefix);
 
-    if (objects.length > 0) {
-      await s3Client.send(
+    for (let i = 0; i < objects.length; i += DELETE_BATCH_SIZE) {
+      const response = await s3Client.send(
         new DeleteObjectsCommand({
           Bucket: this.bucket,
           Delete: {
-            Objects: objects.map((obj) => ({ Key: obj.Key })),
+            Objects: objects
+              .slice(i, i + DELETE_BATCH_SIZE)
+              .map((obj) => ({ Key: obj.Key })),
             Quiet: true,
           },
         }),
       );
-      logger.debug("S3 files deleted", { prefix, count: objects.length });
-    }
-  }
-
-  async fileExists(key: string): Promise<boolean> {
-    try {
-      await s3Client.send(
-        new HeadObjectCommand({
-          Bucket: this.bucket,
-          Key: key,
-        }),
-      );
-      return true;
-    } catch (error) {
-      if (isS3Error(error, "NotFound", "NoSuchKey")) {
-        return false;
+      // S3 reports per-key failures in a successful response
+      if (response.Errors?.length) {
+        throw new Error(
+          `Failed to delete ${response.Errors.length} file(s) under ${prefix}: ${response.Errors[0].Code}`,
+        );
       }
-      throw error;
     }
+    logger.debug("S3 files deleted", { prefix, count: objects.length });
   }
 
   async listFiles(prefix: string): Promise<string[]> {

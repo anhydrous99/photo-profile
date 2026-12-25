@@ -34,14 +34,9 @@ export async function processImageJob(data: {
 
     const derivatives = await generateDerivatives(tempOriginalPath, tempDir);
 
-    const rotatedMeta = await sharp(tempOriginalPath).rotate().metadata();
-    if (!rotatedMeta.width || !rotatedMeta.height) {
-      throw new Error(
-        `Could not determine image dimensions for photo ${photoId}`,
-      );
-    }
-    const width = rotatedMeta.width;
-    const height = rotatedMeta.height;
+    // metadata() ignores rotate(); autoOrient holds the displayed dimensions
+    const { width, height } = (await sharp(tempOriginalPath).metadata())
+      .autoOrient;
 
     const exifData = await extractExifData(tempOriginalPath);
 
