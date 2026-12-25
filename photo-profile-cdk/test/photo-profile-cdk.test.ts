@@ -4,7 +4,6 @@ import { PhotoProfileCdkStack } from "../lib/photo-profile-cdk-stack";
 
 function createTestStack(
   options: {
-    imageWorkerRuntime?: string;
     videoEnabled?: boolean;
   } = {},
 ): Template {
@@ -12,7 +11,6 @@ function createTestStack(
   const stack = new PhotoProfileCdkStack(app, "TestStack", {
     s3BucketName: "test-photo-bucket",
     dynamodbTablePrefix: "test_",
-    imageWorkerRuntime: options.imageWorkerRuntime,
     videoEnabled: options.videoEnabled,
   });
   return Template.fromStack(stack);
@@ -57,124 +55,14 @@ describe("PhotoProfileCdkStack", () => {
     });
   });
 
-  test("defaults to Node Lambda function with correct configuration", () => {
+  test("creates Lambda function with correct configuration", () => {
     template.hasResourceProperties("AWS::Lambda::Function", {
       Runtime: "nodejs22.x",
       Timeout: 180,
       MemorySize: 2048,
       Handler: "src/infrastructure/jobs/lambdaHandler.handler",
       Architectures: ["arm64"],
-      PackageType: Match.absent(),
-      Environment: {
-        Variables: Match.objectLike({
-          IMAGE_WORKER_RUNTIME: "node",
-        }),
-      },
     });
-  });
-
-  test("explicit node worker runtime selects Node Lambda path", () => {
-    const nodeTemplate = createTestStack({
-      imageWorkerRuntime: "node",
-      videoEnabled: false,
-    });
-
-    nodeTemplate.resourceCountIs("AWS::Lambda::Function", 1);
-    nodeTemplate.hasResourceProperties("AWS::Lambda::Function", {
-      Runtime: "nodejs22.x",
-      Timeout: 180,
-      MemorySize: 2048,
-      Handler: "src/infrastructure/jobs/lambdaHandler.handler",
-      Architectures: ["arm64"],
-      EphemeralStorage: {
-        Size: 1024,
-      },
-      Environment: {
-        Variables: Match.objectLike({
-          IMAGE_WORKER_RUNTIME: "node",
-        }),
-      },
-    });
-  });
-
-  test("explicit go worker runtime selects Go container image with operational invariants", () => {
-    const goTemplate = createTestStack({
-      imageWorkerRuntime: "go",
-      videoEnabled: false,
-    });
-
-    goTemplate.resourceCountIs("AWS::Lambda::Function", 1);
-    goTemplate.hasResourceProperties("AWS::Lambda::Function", {
-      PackageType: "Image",
-      Runtime: Match.absent(),
-      Handler: Match.absent(),
-      Timeout: 180,
-      MemorySize: 2048,
-      Architectures: ["arm64"],
-      EphemeralStorage: {
-        Size: 1024,
-      },
-      Code: {
-        ImageUri: Match.anyValue(),
-      },
-      Description:
-        "Processes uploaded photos with Go/libvips: generates derivatives, extracts EXIF data",
-      Environment: {
-        Variables: Match.objectLike({
-          AWS_S3_BUCKET: "test-photo-bucket",
-          DYNAMODB_TABLE_PREFIX: "test_",
-          STORAGE_BACKEND: "s3",
-          LOG_LEVEL: "info",
-          IMAGE_WORKER_RUNTIME: "go",
-        }),
-      },
-    });
-    goTemplate.hasResourceProperties("AWS::Lambda::EventSourceMapping", {
-      BatchSize: 1,
-      ScalingConfig: {
-        MaximumConcurrency: 2,
-      },
-    });
-    goTemplate.hasResourceProperties("AWS::IAM::Policy", {
-      PolicyDocument: {
-        Statement: Match.arrayWith([
-          Match.objectLike({
-            Action: [
-              "s3:GetObject",
-              "s3:PutObject",
-              "s3:DeleteObject",
-              "s3:HeadObject",
-            ],
-            Effect: "Allow",
-            Resource: "arn:aws:s3:::test-photo-bucket/*",
-          }),
-          Match.objectLike({
-            Action: "s3:ListBucket",
-            Effect: "Allow",
-            Resource: "arn:aws:s3:::test-photo-bucket",
-          }),
-          Match.objectLike({
-            Action: [
-              "dynamodb:GetItem",
-              "dynamodb:PutItem",
-              "dynamodb:UpdateItem",
-              "dynamodb:DeleteItem",
-              "dynamodb:Query",
-              "dynamodb:Scan",
-              "dynamodb:BatchGetItem",
-              "dynamodb:BatchWriteItem",
-            ],
-            Effect: "Allow",
-          }),
-        ]),
-      },
-    });
-  });
-
-  test("invalid worker runtime fails fast with supported IMAGE_WORKER_RUNTIME values", () => {
-    expect(() =>
-      createTestStack({ imageWorkerRuntime: "python", videoEnabled: false }),
-    ).toThrow(/IMAGE_WORKER_RUNTIME.*node.*go/);
   });
 
   test("Lambda has correct ephemeral storage", () => {
@@ -197,7 +85,6 @@ describe("PhotoProfileCdkStack", () => {
           LOG_LEVEL: "info",
           AUTH_SECRET: "dummy-not-used-by-lambda-at-all!",
           ADMIN_PASSWORD_HASH: "dummy-not-used-by-lambda",
-          IMAGE_WORKER_RUNTIME: "node",
         }),
       },
     });
@@ -358,8 +245,8 @@ describe("PhotoProfileCdkStack", () => {
     });
   });
 
-  test("creates Vercel access key", () => {
-    template.resourceCountIs("AWS::IAM::AccessKey", 1);
+  test("does not create an access key, whose secret would leak in outputs", () => {
+    template.resourceCountIs("AWS::IAM::AccessKey", 0);
   });
 
   test("Vercel user has S3 permissions", () => {
@@ -430,59 +317,26 @@ describe("PhotoProfileCdkStack", () => {
     });
   });
 
-  test("outputs Vercel access key credentials", () => {
-    template.hasOutput("VercelAccessKeyId", {});
-    template.hasOutput("VercelSecretAccessKey", {});
-  });
-
   test("creates S3 bucket policy for CloudFront access", () => {
     template.resourceCountIs("AWS::S3::BucketPolicy", 1);
   });
 
-  test("bucket policy allows CloudFront s3:GetObject on bucket/*", () => {
+  test("bucket policy lets CloudFront read processed/* and nothing else", () => {
     template.hasResourceProperties("AWS::S3::BucketPolicy", {
       Bucket: "test-photo-bucket",
       PolicyDocument: {
-        Statement: Match.arrayWith([
-          Match.objectLike({
+        Statement: [
+          {
             Sid: "AllowCloudFrontGetObject",
             Effect: "Allow",
-            Principal: {
-              Service: "cloudfront.amazonaws.com",
-            },
+            Principal: { Service: "cloudfront.amazonaws.com" },
             Action: "s3:GetObject",
-            Resource: "arn:aws:s3:::test-photo-bucket/*",
-            Condition: Match.objectLike({
-              StringEquals: Match.objectLike({
-                "AWS:SourceArn": Match.anyValue(),
-              }),
-            }),
-          }),
-        ]),
-      },
-    });
-  });
-
-  test("bucket policy allows CloudFront s3:ListBucket on bucket", () => {
-    template.hasResourceProperties("AWS::S3::BucketPolicy", {
-      Bucket: "test-photo-bucket",
-      PolicyDocument: {
-        Statement: Match.arrayWith([
-          Match.objectLike({
-            Sid: "AllowCloudFrontListBucket",
-            Effect: "Allow",
-            Principal: {
-              Service: "cloudfront.amazonaws.com",
+            Resource: "arn:aws:s3:::test-photo-bucket/processed/*",
+            Condition: {
+              StringEquals: { "AWS:SourceArn": Match.anyValue() },
             },
-            Action: "s3:ListBucket",
-            Resource: "arn:aws:s3:::test-photo-bucket",
-            Condition: Match.objectLike({
-              StringEquals: Match.objectLike({
-                "AWS:SourceArn": Match.anyValue(),
-              }),
-            }),
-          }),
-        ]),
+          },
+        ],
       },
     });
   });

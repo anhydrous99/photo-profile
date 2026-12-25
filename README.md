@@ -14,7 +14,7 @@ Photography portfolio built on Next.js 16 App Router with a serverless image pip
 | -------------- | ----------------------------------------------------------------------- |
 | Architecture   | Clean Architecture layers (domain, infrastructure, presentation)        |
 | Image Pipeline | Sharp derivatives (WebP/AVIF), EXIF extraction, SQS + Lambda processing |
-| Admin Auth     | JWT (jose HS256, 8h), bcrypt, Upstash rate limiting, IP validation      |
+| Admin Auth     | JWT (jose HS256, 8h), bcrypt, Upstash rate limiting                     |
 | Storage        | Filesystem for local dev, S3 + CloudFront for production                |
 | Infra          | AWS CDK stack for Lambda, SQS, DynamoDB, IAM                            |
 
@@ -27,7 +27,7 @@ Photography portfolio built on Next.js 16 App Router with a serverless image pip
 | Queue     | SQS + Lambda                     |
 | Images    | Sharp (ARM64 for Lambda)         |
 | Styling   | Tailwind CSS v4                  |
-| Testing   | Vitest, Playwright               |
+| Testing   | Vitest                           |
 
 ## Quick Start
 
@@ -37,7 +37,7 @@ cp .env.example .env
 npm run dev
 ```
 
-> Tip: Keep `SQS_QUEUE_URL` set even in local dev so uploads can enqueue processing jobs.
+> Tip: with `STORAGE_BACKEND=filesystem` the Next.js server processes photos itself. SQS and Lambda are only used with S3.
 
 Generate the admin password hash:
 
@@ -58,7 +58,7 @@ Required (see `.env.example`):
 | `AUTH_SECRET`         | JWT signing key (min 32 chars)              |
 | `ADMIN_PASSWORD_HASH` | bcrypt hash from `scripts/hash-password.ts` |
 | `STORAGE_BACKEND`     | `filesystem` or `s3`                        |
-| `SQS_QUEUE_URL`       | Queue URL for image processing              |
+| `SQS_QUEUE_URL`       | Image processing queue (S3 storage only)    |
 
 Common optional:
 
@@ -69,7 +69,7 @@ Common optional:
 | `STORAGE_PATH`             | Local storage directory (default `./storage`) |
 | `DYNAMODB_ENDPOINT`        | Local DynamoDB endpoint                       |
 | `DYNAMODB_TABLE_PREFIX`    | Table prefix (must match CDK)                 |
-| `TRUSTED_PROXIES`          | Comma-separated proxy IPs                     |
+| `TRUST_PROXY`              | `true` if your proxy overwrites `x-real-ip`   |
 | `NEXT_PUBLIC_SITE_URL`     | Public site URL                               |
 
 ## Storage Backends
@@ -86,8 +86,10 @@ If using S3, configure CORS for direct uploads:
 ## Deployment (Vercel + AWS)
 
 1. Deploy the CDK stack from `photo-profile-cdk/` (SQS, Lambda, DynamoDB, IAM).
-2. Set Vercel env vars to match `.env.example`.
-3. Ensure `DYNAMODB_TABLE_PREFIX` matches your CDK table prefix.
+2. Create the access key for the Vercel app and put it in Vercel as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`:
+   `aws iam create-access-key --user-name PhotoProfileCdkStack-vercel-app-v2`
+3. Set the other Vercel env vars to match `.env.example`.
+4. Ensure `DYNAMODB_TABLE_PREFIX` matches your CDK table prefix.
 
 > Tip: `STORAGE_BACKEND=s3` is required for Vercel deployments.
 
@@ -97,6 +99,14 @@ CDK commands:
 cd photo-profile-cdk
 npm install
 npx cdk deploy
+```
+
+CloudFront serves only `processed/*`. Originals stay private because they can contain GPS data.
+
+After changing the image pipeline, regenerate existing photos (instructions in the file):
+
+```bash
+npx tsx --env-file=.env scripts/reprocess-all.ts
 ```
 
 ## Scripts

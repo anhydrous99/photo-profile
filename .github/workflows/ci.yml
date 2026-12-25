@@ -25,18 +25,6 @@ jobs:
           node-version: 24
           cache: npm
 
-      - name: Setup Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: lambda/go-image-processor/go.mod
-          cache-dependency-path: lambda/go-image-processor/go.sum
-
-      - name: Setup QEMU
-        uses: docker/setup-qemu-action@v4
-
-      - name: Setup Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
       - name: Install dependencies
         run: npm ci
 
@@ -64,17 +52,6 @@ jobs:
 
       - name: Build Lambda package
         run: npm run build:lambda
-
-      - name: Install libvips for Go tests
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libvips-dev libheif-plugin-aomenc libheif-plugin-x265
-
-      - name: Run Go tests
-        run: npm run test:go
-
-      - name: Build Go Lambda container
-        run: npm run build:lambda:go
 
       - name: Install CDK dependencies
         run: npm ci
