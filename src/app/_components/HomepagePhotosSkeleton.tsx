@@ -9,7 +9,7 @@ export function HomepagePhotosSkeleton() {
     <>
       {/* Hero placeholder */}
       <section className="mb-10 md:mb-16">
-        <div className="aspect-[3/2] max-h-[80vh] w-full animate-pulse bg-surface-secondary" />
+        <div className="mx-auto aspect-[3/2] max-w-[calc(80vh*3/2)] animate-pulse bg-surface-secondary" />
       </section>
 
       {/* Justified rows placeholder */}

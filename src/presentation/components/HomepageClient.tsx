@@ -48,6 +48,9 @@ export function HomepageClient({
   // Split photos: first = hero, rest = grid
   const heroPhoto = photos[0];
   const gridPhotos = photos.slice(1);
+  const heroAspectRatio = (heroPhoto.width ?? 3) / (heroPhoto.height ?? 2);
+  // Cap height at 80vh through the width: max-height would crop the photo.
+  const heroWidth = `min(100vw, ${80 * heroAspectRatio}vh)`;
 
   const handlePhotoClick = (index: number) => {
     setLightboxIndex(index);
@@ -74,19 +77,19 @@ export function HomepageClient({
         <button
           type="button"
           onClick={() => handlePhotoClick(0)}
-          className="group relative block max-h-[80vh] w-full cursor-pointer overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ring-offset"
-          style={{
-            aspectRatio: `${heroPhoto.width ?? 3} / ${heroPhoto.height ?? 2}`,
-          }}
+          className="group relative mx-auto block max-w-full cursor-pointer overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ring-offset"
+          style={{ width: heroWidth, aspectRatio: heroAspectRatio }}
           aria-label={`View ${heroPhoto.title || heroPhoto.originalFilename}`}
         >
           <FadeImage
             photoId={heroPhoto.id}
             alt={heroPhoto.title || heroPhoto.originalFilename}
             blurDataUrl={heroPhoto.blurDataUrl}
-            sizes="100vw"
+            sizes={heroWidth}
             preload
             maxWidth={heroPhoto.width ?? undefined}
+            // Whole photo even if the stored dimensions are missing or wrong
+            objectFit="contain"
             className="transition-transform duration-700 ease-out group-hover:scale-[1.02]"
           />
           {heroPhoto.mediaType === "video" && (
