@@ -212,6 +212,8 @@ export class PhotoProfileCdkStack extends cdk.Stack {
       new SqsEventSource(this.queue, {
         batchSize: 1,
         maxConcurrency: 2,
+        // Without this AWS ignores the handler's failure list: no retry, no DLQ
+        reportBatchItemFailures: true,
       }),
     );
 

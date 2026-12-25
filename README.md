@@ -96,10 +96,14 @@ If using S3, configure CORS for direct uploads:
 CDK commands:
 
 ```bash
+npm run build:lambda
 cd photo-profile-cdk
 npm install
-npx cdk deploy
+npx cdk diff -c s3BucketName=<bucket> -c dynamodbTablePrefix=<prefix>
+npx cdk deploy -c s3BucketName=<bucket> -c dynamodbTablePrefix=<prefix>
 ```
+
+> Warning: always pass the same bucket and prefix. Without them the stack uses its defaults (`photo-profile-bucket`, no prefix), which would replace your tables with empty ones. Stop if `cdk diff` shows a table being replaced.
 
 CloudFront serves only `processed/*`. Originals stay private because they can contain GPS data.
 

@@ -110,7 +110,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
 
       if (deletePhotos) {
         // Files before records, album last: a failure here can be retried
-        for (const { id } of await photoRepository.findByAlbumId(albumId)) {
+        for (const id of await albumRepository.getPhotoIds(albumId)) {
           await deletePhotoFiles(id);
           await photoRepository.delete(id);
         }

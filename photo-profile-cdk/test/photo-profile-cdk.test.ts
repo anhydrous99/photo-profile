@@ -142,12 +142,13 @@ describe("PhotoProfileCdkStack", () => {
     });
   });
 
-  test("Lambda has SQS event source mapping with batch size 1 and concurrency cap", () => {
+  test("Lambda has SQS event source mapping with batch size 1, concurrency cap and retries", () => {
     template.hasResourceProperties("AWS::Lambda::EventSourceMapping", {
       BatchSize: 1,
       ScalingConfig: {
         MaximumConcurrency: 2,
       },
+      FunctionResponseTypes: ["ReportBatchItemFailures"],
     });
   });
 

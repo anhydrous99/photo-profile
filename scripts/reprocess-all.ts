@@ -1,11 +1,12 @@
 /**
- * Regenerate the public files of every processed photo from its original.
+ * Regenerate the public files of every photo from its original.
  *
  * Usage: npx tsx --env-file=.env scripts/reprocess-all.ts
  *
  * Run after changing the image pipeline. Safe to run again. Photos stay online
- * while they are redone. With S3 + CloudFront, invalidate the CDN once the
- * queue is empty, because processed files are cached for a year:
+ * while they are redone. A photo that fails shows as "Error" in the admin.
+ * With S3 + CloudFront, the CDN keeps serving the old files, so invalidate it
+ * once the queue is empty:
  *   aws cloudfront create-invalidation --distribution-id <id> --paths "/*"
  */
 import { getPhotoRepository } from "@/infrastructure/database/dynamodb/repositories";
@@ -19,11 +20,7 @@ async function main() {
   let cursor: string | undefined;
 
   do {
-    const page = await photoRepository.findPaginated({
-      limit: 100,
-      cursor,
-      status: "ready",
-    });
+    const page = await photoRepository.findPaginated({ limit: 100, cursor });
 
     for (const photo of page.data) {
       // Video posters come from MediaConvert frames, not from the original

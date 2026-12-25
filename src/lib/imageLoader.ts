@@ -50,6 +50,8 @@ export function buildSrcSet(
   format: "webp" | "avif",
   maxWidth?: number,
 ): string {
+  // shortcut: a 2000px photo stops at 1200w here, in FadeImage and in PhotoLightbox.
+  // Once every photo was reprocessed, 2400w always exists and can be used too.
   let widths: number[] = maxWidth
     ? THUMBNAIL_SIZES.filter((w) => w <= maxWidth)
     : [...THUMBNAIL_SIZES];

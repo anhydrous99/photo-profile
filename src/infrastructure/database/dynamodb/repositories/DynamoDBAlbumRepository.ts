@@ -110,7 +110,7 @@ export class DynamoDBAlbumRepository implements AlbumRepository {
     );
   }
 
-  private async getAlbumPhotoIds(albumId: string): Promise<string[]> {
+  async getPhotoIds(albumId: string): Promise<string[]> {
     const result = await docClient.send(
       new QueryCommand({
         TableName: TABLE_NAMES.ALBUM_PHOTOS,
@@ -122,7 +122,7 @@ export class DynamoDBAlbumRepository implements AlbumRepository {
   }
 
   private async deleteAlbumPhotosEntries(albumId: string): Promise<void> {
-    const photoIds = await this.getAlbumPhotoIds(albumId);
+    const photoIds = await this.getPhotoIds(albumId);
     if (photoIds.length === 0) return;
 
     const deleteRequests = photoIds.map((photoId) => ({

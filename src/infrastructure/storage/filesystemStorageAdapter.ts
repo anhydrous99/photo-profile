@@ -1,5 +1,5 @@
 import { mkdir, writeFile, readFile, rm, readdir } from "fs/promises";
-import { join, dirname } from "path";
+import { dirname, resolve, sep } from "path";
 import { env } from "@/infrastructure/config/env";
 import { assertValidUUID } from "@/infrastructure/validation";
 import type { StorageAdapter } from "./types";
@@ -18,7 +18,12 @@ function validatePhotoKeyIfApplicable(key: string): void {
 
 export class FilesystemStorageAdapter implements StorageAdapter {
   private resolvePath(key: string): string {
-    return join(env.STORAGE_PATH, key);
+    const root = resolve(env.STORAGE_PATH);
+    const filePath = resolve(root, key);
+    if (!filePath.startsWith(root + sep)) {
+      throw new Error("Path is outside the storage directory");
+    }
+    return filePath;
   }
 
   async saveFile(

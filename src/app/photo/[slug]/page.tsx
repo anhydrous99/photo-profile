@@ -17,17 +17,13 @@ interface PageProps {
   params: Promise<{ slug: string }>;
 }
 
-/** Only photos in a published album have a public page. */
-async function findPublishedPhoto(slug: string) {
-  const pool = await getCachedPublishedPhotoPool();
-  return pool.find((p) => getSlug(p.id) === slug);
-}
-
 export async function generateMetadata({
   params,
 }: PageProps): Promise<Metadata> {
   const { slug } = await params;
-  const photo = await findPublishedPhoto(slug);
+  // The pool holds only photos in published albums; others have no public page
+  const pool = await getCachedPublishedPhotoPool();
+  const photo = pool.find((p) => getSlug(p.id) === slug);
 
   if (!photo) {
     return { title: "Photo Not Found" };
@@ -60,13 +56,14 @@ export async function generateMetadata({
 export default async function PhotoDeepLinkPage({ params }: PageProps) {
   const { slug } = await params;
 
-  const photo = await findPublishedPhoto(slug);
+  const pool = await getCachedPublishedPhotoPool();
+  const photo = pool.find((p) => getSlug(p.id) === slug);
 
   if (!photo) {
     notFound();
   }
 
-  const photos = sampleUniform(await getCachedPublishedPhotoPool(), 8);
+  const photos = sampleUniform(pool, 8);
 
   // The lightbox can only open a photo that is in the set
   if (!photos.some((p) => p.id === photo.id)) {

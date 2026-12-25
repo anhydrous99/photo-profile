@@ -41,6 +41,8 @@ export function PhotoDetail({ photo }: PhotoDetailProps) {
       return;
     }
 
+    // Set before the response, so undoing the edit meanwhile is saved too
+    setSavedDescription(description);
     setSaveStatus("saving");
 
     try {
@@ -54,11 +56,11 @@ export function PhotoDetail({ photo }: PhotoDetailProps) {
         throw new Error("Failed to save");
       }
 
-      setSavedDescription(description);
       setSaveStatus("saved");
       // Clear "Saved" indicator after 2 seconds
       setTimeout(() => setSaveStatus("idle"), 2000);
     } catch {
+      setSavedDescription(savedDescription);
       setSaveStatus("error");
       // Clear error after 3 seconds
       setTimeout(() => setSaveStatus("idle"), 3000);

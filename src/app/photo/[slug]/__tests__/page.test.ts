@@ -17,7 +17,7 @@ const published: PhotoPoolEntry = {
 
 vi.mock("@/lib/cachedPhotoPool", () => ({
   getCachedPublishedPhotoPool: async () => [published],
-  sampleUniform: vi.fn(),
+  sampleUniform: () => [{ ...published, id: "cccccccc-other" }],
 }));
 
 vi.mock("next/navigation", () => ({
@@ -34,6 +34,11 @@ describe("/photo/[slug]", () => {
   it("describes a published photo", async () => {
     const metadata = await generateMetadata(props("aaaaaaaa"));
     expect(metadata.title).toBe("Sunset");
+  });
+
+  it("always includes the linked photo in the gallery", async () => {
+    const page = await PhotoDeepLinkPage(props("aaaaaaaa"));
+    expect(JSON.stringify(page)).toContain(published.id);
   });
 
   // A shorter prefix must not match either, or slugs could be guessed

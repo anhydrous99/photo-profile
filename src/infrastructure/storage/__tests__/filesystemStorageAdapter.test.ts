@@ -199,6 +199,15 @@ describe("FilesystemStorageAdapter", () => {
       expect(result).toEqual(data);
     });
 
+    it("should reject paths outside the storage directory", async () => {
+      const id = "550e8400-e29b-41d4-a716-446655440000";
+      for (const key of ["../secret", `originals/${id}/../../../secret`]) {
+        await expect(adapter.getFile(key)).rejects.toThrow(
+          "outside the storage directory",
+        );
+      }
+    });
+
     it("should not validate UUIDs for non-photo paths", async () => {
       const key = "temp/some-file.txt";
       const data = Buffer.from("temp data");
