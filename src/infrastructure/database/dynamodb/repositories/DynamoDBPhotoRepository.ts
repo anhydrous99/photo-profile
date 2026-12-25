@@ -8,6 +8,7 @@ import {
   BatchGetCommand,
   BatchWriteCommand,
 } from "@aws-sdk/lib-dynamodb";
+import type { QueryCommandInput } from "@aws-sdk/lib-dynamodb";
 import { docClient } from "../client";
 import { updateIfExists } from "../updateIfExists";
 import { TABLE_NAMES } from "../tables";
@@ -62,20 +63,14 @@ export class DynamoDBPhotoRepository implements PhotoRepository {
     limit: number,
     cursor?: string,
   ): Promise<PaginatedResult<Photo>> {
-    const result = await docClient.send(
-      new QueryCommand({
-        TableName: TABLE_NAMES.PHOTOS,
-        IndexName: "createdAt-index",
-        KeyConditionExpression: "#type = :type",
-        ExpressionAttributeNames: { "#type": "_type" },
-        ExpressionAttributeValues: { ":type": "PHOTO" },
-        ScanIndexForward: false,
-        Limit: limit + 1,
-        ExclusiveStartKey: this.decodeCursor(cursor),
-      }),
-    );
+    const items = await this.queryPhotos(limit + 1, cursor, {
+      IndexName: "createdAt-index",
+      KeyConditionExpression: "#type = :type",
+      ExpressionAttributeNames: { "#type": "_type" },
+      ExpressionAttributeValues: { ":type": "PHOTO" },
+    });
 
-    return this.buildPaginatedResult(result.Items ?? [], limit, (lastItem) => ({
+    return this.buildPaginatedResult(items, limit, (lastItem) => ({
       id: lastItem.id,
       _type: "PHOTO",
       createdAt: lastItem.createdAt,
@@ -87,24 +82,44 @@ export class DynamoDBPhotoRepository implements PhotoRepository {
     cursor: string | undefined,
     status: Photo["status"],
   ): Promise<PaginatedResult<Photo>> {
-    const result = await docClient.send(
-      new QueryCommand({
-        TableName: TABLE_NAMES.PHOTOS,
-        IndexName: "status-createdAt-index",
-        KeyConditionExpression: "#status = :status",
-        ExpressionAttributeNames: { "#status": "status" },
-        ExpressionAttributeValues: { ":status": status },
-        ScanIndexForward: false,
-        Limit: limit + 1,
-        ExclusiveStartKey: this.decodeCursor(cursor),
-      }),
-    );
+    const items = await this.queryPhotos(limit + 1, cursor, {
+      IndexName: "status-createdAt-index",
+      KeyConditionExpression: "#status = :status",
+      ExpressionAttributeNames: { "#status": "status" },
+      ExpressionAttributeValues: { ":status": status },
+    });
 
-    return this.buildPaginatedResult(result.Items ?? [], limit, (lastItem) => ({
+    return this.buildPaginatedResult(items, limit, (lastItem) => ({
       id: lastItem.id,
       status: lastItem.status,
       createdAt: lastItem.createdAt,
     }));
+  }
+
+  /** One query returns at most 1 MB, so keep asking until `count` or the end. */
+  private async queryPhotos(
+    count: number,
+    cursor: string | undefined,
+    index: Omit<QueryCommandInput, "TableName">,
+  ): Promise<Record<string, unknown>[]> {
+    const items: Record<string, unknown>[] = [];
+    let lastKey = this.decodeCursor(cursor);
+
+    do {
+      const result = await docClient.send(
+        new QueryCommand({
+          ...index,
+          TableName: TABLE_NAMES.PHOTOS,
+          ScanIndexForward: false,
+          Limit: count - items.length,
+          ExclusiveStartKey: lastKey,
+        }),
+      );
+      items.push(...(result.Items ?? []));
+      lastKey = result.LastEvaluatedKey;
+    } while (lastKey && items.length < count);
+
+    return items;
   }
 
   private async findPaginatedWithAlbumFilter(

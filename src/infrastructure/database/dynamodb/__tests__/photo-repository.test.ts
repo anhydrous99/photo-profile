@@ -100,18 +100,25 @@ async function insertAlbum(album: AlbumValues): Promise<void> {
 
 /** Clean all items from all tables between tests */
 async function cleanAllTables(): Promise<void> {
-  // Clean Photos
-  const photosResult = await docClient.send(
-    new ScanCommand({ TableName: TABLE_NAMES.PHOTOS }),
-  );
-  for (const item of photosResult.Items ?? []) {
-    await docClient.send(
-      new DeleteCommand({
+  // Clean Photos (one scan returns at most 1 MB)
+  let lastKey: Record<string, unknown> | undefined;
+  do {
+    const photosResult = await docClient.send(
+      new ScanCommand({
         TableName: TABLE_NAMES.PHOTOS,
-        Key: { id: item.id },
+        ExclusiveStartKey: lastKey,
       }),
     );
-  }
+    for (const item of photosResult.Items ?? []) {
+      await docClient.send(
+        new DeleteCommand({
+          TableName: TABLE_NAMES.PHOTOS,
+          Key: { id: item.id },
+        }),
+      );
+    }
+    lastKey = photosResult.LastEvaluatedKey;
+  } while (lastKey);
 
   // Clean Albums
   const albumsResult = await docClient.send(
@@ -848,6 +855,28 @@ describe("DynamoDBPhotoRepository", () => {
       expect(result.data[0].status).toBe("ready");
       expect(result.data[1].status).toBe("ready");
     });
+
+    it.each([undefined, "ready" as const])(
+      "returns a full page when it is over the 1 MB query limit (status %s)",
+      async (status) => {
+        for (let i = 1; i <= 5; i++) {
+          await repo.save(
+            makePhoto({
+              blurDataUrl: "x".repeat(350_000),
+              createdAt: new Date(`2024-01-0${i}T00:00:00Z`),
+            }),
+          );
+        }
+
+        const all = await repo.findPaginated({ limit: 10, status });
+        expect(all.data).toHaveLength(5);
+        expect(all.nextCursor).toBeNull();
+
+        const page = await repo.findPaginated({ limit: 4, status });
+        expect(page.data).toHaveLength(4);
+        expect(page.nextCursor).not.toBeNull();
+      },
+    );
 
     it("returns empty data and null nextCursor when no photos exist", async () => {
       const result = await repo.findPaginated({ limit: 10 });
