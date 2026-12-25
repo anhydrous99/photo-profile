@@ -16,7 +16,7 @@ export function revalidateAlbumPaths(albumId?: string): void {
     revalidatePath(`/albums/${albumId}/photo`, "page");
   }
   // Expire now: serving the stale pool would keep unpublished photos public
-  // shortcut: a read racing this call can re-cache the old pool for 5 minutes,
-  // query published albums live if that ever matters
+  // shortcut: a read racing this call can re-cache the old pool until the
+  // first visit after 5 minutes, query published albums live if that ever matters
   revalidateTag(PHOTO_POOL_CACHE_TAG, { expire: 0 });
 }

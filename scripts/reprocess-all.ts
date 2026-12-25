@@ -1,16 +1,19 @@
 /**
- * Regenerate the public files of every photo from its original.
+ * Regenerate the public files of every photo from its original, and of every
+ * finished video from its poster frame.
  *
  * Usage: npx tsx --env-file=.env scripts/reprocess-all.ts
  *
  * Run after changing the image pipeline. Safe to run again. Photos stay online
- * while they are redone. A photo that fails shows as "Error" in the admin.
+ * while they are redone. A photo that fails shows as "Error" in the admin. HEIC
+ * photos always fail, because Sharp cannot decode them: delete those.
  * With S3 + CloudFront, the CDN keeps serving the old files, so invalidate it
  * once the queue is empty:
  *   aws cloudfront create-invalidation --distribution-id <id> --paths "/*"
  */
 import { getPhotoRepository } from "@/infrastructure/database/dynamodb/repositories";
 import { enqueueImageProcessing } from "@/infrastructure/jobs";
+import { findPosterKey } from "@/infrastructure/jobs/videoCompleteHandler";
 import { findOriginalFile } from "@/infrastructure/storage";
 
 async function main() {
@@ -23,13 +26,16 @@ async function main() {
     const page = await photoRepository.findPaginated({ limit: 100, cursor });
 
     for (const photo of page.data) {
-      // Video posters come from MediaConvert frames, not from the original
-      if (photo.mediaType === "video") continue;
+      const isVideo = photo.mediaType === "video";
+      // Unfinished videos need MediaConvert: use "Reprocess" in the admin
+      if (isVideo && photo.status !== "ready") continue;
 
       try {
-        const originalKey = await findOriginalFile(photo.id);
-        if (!originalKey) throw new Error("original file is missing");
-        await enqueueImageProcessing(photo.id, originalKey);
+        const sourceKey = isVideo
+          ? await findPosterKey(photo.id)
+          : await findOriginalFile(photo.id);
+        if (!sourceKey) throw new Error("source file is missing");
+        await enqueueImageProcessing(photo.id, sourceKey);
         queued++;
       } catch (error) {
         failed++;
@@ -40,7 +46,7 @@ async function main() {
     cursor = page.nextCursor ?? undefined;
   } while (cursor);
 
-  console.log(`Queued ${queued} photo(s), ${failed} failed.`);
+  console.log(`Queued ${queued} item(s), ${failed} failed.`);
   if (failed > 0) process.exitCode = 1;
 }
 

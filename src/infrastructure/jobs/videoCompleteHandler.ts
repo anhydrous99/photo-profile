@@ -56,7 +56,7 @@ export function extractDurationMs(
   return max > 0 ? max : null;
 }
 
-async function findPosterKey(photoId: string): Promise<string | null> {
+export async function findPosterKey(photoId: string): Promise<string | null> {
   const adapter = getStorageAdapter();
   const keys = await adapter.listFiles(
     `processed/${photoId}/${VIDEO_POSTER_PREFIX}/`,

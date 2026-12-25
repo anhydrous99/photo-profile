@@ -60,7 +60,10 @@ export function PhotoDetail({ photo }: PhotoDetailProps) {
       // Clear "Saved" indicator after 2 seconds
       setTimeout(() => setSaveStatus("idle"), 2000);
     } catch {
-      setSavedDescription(savedDescription);
+      // Unless a newer save has started meanwhile
+      setSavedDescription((current) =>
+        current === description ? savedDescription : current,
+      );
       setSaveStatus("error");
       // Clear error after 3 seconds
       setTimeout(() => setSaveStatus("idle"), 3000);
