@@ -15,5 +15,6 @@ export function revalidateAlbumPaths(albumId?: string): void {
     revalidatePath(`/albums/${albumId}`);
     revalidatePath(`/albums/${albumId}/photo`, "page");
   }
-  revalidateTag(PHOTO_POOL_CACHE_TAG, { expire: 300 });
+  // Expire now: serving the stale pool would keep unpublished photos public
+  revalidateTag(PHOTO_POOL_CACHE_TAG, { expire: 0 });
 }

@@ -20,20 +20,9 @@ export interface StorageAdapter {
    *
    * @param key - Unique identifier for the file
    * @returns Promise resolving to file contents as Buffer
-   * @throws Error if file not found
+   * @throws Error starting with "File not found" if the file is missing
    */
   getFile(key: string): Promise<Buffer>;
-
-  /**
-   * Retrieve a file as a readable stream.
-   *
-   * Useful for large files to avoid loading entire file into memory.
-   *
-   * @param key - Unique identifier for the file
-   * @returns Promise resolving to ReadableStream
-   * @throws Error if file not found
-   */
-  getFileStream(key: string): Promise<ReadableStream>;
 
   /**
    * Delete all files with a given prefix.
@@ -42,16 +31,9 @@ export interface StorageAdapter {
    *
    * @param prefix - Path prefix to match (e.g., "processed/photo-id/")
    * @returns Promise that resolves when all matching files are deleted
+   * @throws Error if any file could not be deleted
    */
   deleteFiles(prefix: string): Promise<void>;
-
-  /**
-   * Check if a file exists in storage.
-   *
-   * @param key - Unique identifier for the file
-   * @returns Promise resolving to true if file exists, false otherwise
-   */
-  fileExists(key: string): Promise<boolean>;
 
   /**
    * List all files with a given prefix.

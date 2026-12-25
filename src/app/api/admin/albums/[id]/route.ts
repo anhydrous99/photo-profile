@@ -1,6 +1,9 @@
 import { NextRequest } from "next/server";
 import { deletePhotoFiles } from "@/infrastructure/storage";
-import { getAlbumRepository } from "@/infrastructure/database/dynamodb/repositories";
+import {
+  getAlbumRepository,
+  getPhotoRepository,
+} from "@/infrastructure/database/dynamodb/repositories";
 import { z } from "zod";
 import { revalidateAlbumPaths } from "@/lib/revalidateAlbumPaths";
 import {
@@ -14,6 +17,7 @@ import {
 import { handleRoute } from "@/lib/routeHandler";
 
 const albumRepository = getAlbumRepository();
+const photoRepository = getPhotoRepository();
 
 const updateAlbumSchema = z.object({
   title: z.string().min(1).max(100).optional(),
@@ -26,6 +30,9 @@ const updateAlbumSchema = z.object({
     .optional(),
   isPublished: z.boolean().optional(),
 });
+
+// Deleting every photo of a large album takes a while
+export const maxDuration = 300;
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -102,14 +109,13 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       const deletePhotos = body.deletePhotos === true;
 
       if (deletePhotos) {
-        const { deletedPhotoIds } =
-          await albumRepository.deleteAlbumAndPhotos(albumId);
-        for (const photoId of deletedPhotoIds) {
-          await deletePhotoFiles(photoId);
+        // Files before records, album last: a failure here can be retried
+        for (const { id } of await photoRepository.findByAlbumId(albumId)) {
+          await deletePhotoFiles(id);
+          await photoRepository.delete(id);
         }
-      } else {
-        await albumRepository.deleteAlbumOnly(albumId);
       }
+      await albumRepository.deleteAlbumOnly(albumId);
 
       revalidateAlbumPaths();
 

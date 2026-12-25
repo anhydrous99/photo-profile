@@ -3,24 +3,22 @@ import { presignS3Upload } from "@/infrastructure/storage";
 import { env } from "@/infrastructure/config/env";
 import { z } from "zod";
 import {
-  PRESIGN_MIME_TYPES,
+  UPLOAD_MIME_TYPES,
   MAX_FILE_SIZE,
   S3_PRESIGN_EXPIRY_SECONDS,
 } from "@/lib/constants";
 import { withAuth, validateBody, successResponse } from "@/lib/apiHelpers";
 import { handleRoute } from "@/lib/routeHandler";
 
-import { z as zod } from "zod";
-
 const presignSchema = z.object({
   filename: z.string().min(1),
-  contentType: z.enum(PRESIGN_MIME_TYPES),
+  contentType: z.enum(UPLOAD_MIME_TYPES),
   fileSize: z.number().int().positive().max(MAX_FILE_SIZE),
 });
 
 function extractExtension(filename: string, contentType: string): string {
   const ext = filename.toLowerCase().split(".").pop() || "";
-  const allowedExtensions = ["jpg", "jpeg", "png", "webp", "heic", "heif"];
+  const allowedExtensions = ["jpg", "jpeg", "png", "webp"];
 
   if (allowedExtensions.includes(ext)) {
     return ext;
@@ -30,8 +28,6 @@ function extractExtension(filename: string, contentType: string): string {
     "image/jpeg": "jpg",
     "image/png": "png",
     "image/webp": "webp",
-    "image/heic": "heic",
-    "image/heif": "heif",
   };
 
   return mimeToExt[contentType] || "jpg";

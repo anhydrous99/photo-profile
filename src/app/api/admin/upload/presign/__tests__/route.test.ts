@@ -233,50 +233,6 @@ describe("POST /api/admin/upload/presign", () => {
     });
   });
 
-  it("handles HEIC file extension correctly", async () => {
-    mockVerifySession.mockResolvedValueOnce({ isAdmin: true });
-    mockPresignS3Upload.mockResolvedValueOnce("https://presigned-url");
-
-    const request = new NextRequest(
-      "http://localhost:3000/api/admin/upload/presign",
-      {
-        method: "POST",
-        body: JSON.stringify({
-          filename: "IMG_1234.HEIC",
-          contentType: "image/heic",
-          fileSize: 1024,
-        }),
-      },
-    );
-
-    const response = await POST(request);
-    const data = await response.json();
-
-    expect(data.key).toBe(`originals/${mockUUID}/original.heic`);
-  });
-
-  it("handles HEIF file extension correctly", async () => {
-    mockVerifySession.mockResolvedValueOnce({ isAdmin: true });
-    mockPresignS3Upload.mockResolvedValueOnce("https://presigned-url");
-
-    const request = new NextRequest(
-      "http://localhost:3000/api/admin/upload/presign",
-      {
-        method: "POST",
-        body: JSON.stringify({
-          filename: "photo.heif",
-          contentType: "image/heif",
-          fileSize: 1024,
-        }),
-      },
-    );
-
-    const response = await POST(request);
-    const data = await response.json();
-
-    expect(data.key).toBe(`originals/${mockUUID}/original.heif`);
-  });
-
   it("sanitizes filename extension (lowercase)", async () => {
     mockVerifySession.mockResolvedValueOnce({ isAdmin: true });
     mockPresignS3Upload.mockResolvedValueOnce("https://presigned-url");

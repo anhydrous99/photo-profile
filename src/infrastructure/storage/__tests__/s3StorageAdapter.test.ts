@@ -61,7 +61,6 @@ import { S3StorageAdapter } from "../s3StorageAdapter";
 import {
   PutObjectCommand,
   GetObjectCommand,
-  HeadObjectCommand,
   ListObjectsV2Command,
   DeleteObjectsCommand,
 } from "@aws-sdk/client-s3";
@@ -75,15 +74,6 @@ function sentCommand(callIndex: number) {
 
 function createAdapter(): S3StorageAdapter {
   return new S3StorageAdapter();
-}
-
-function makeReadableStream(data: Uint8Array): ReadableStream<Uint8Array> {
-  return new ReadableStream({
-    start(controller) {
-      controller.enqueue(data);
-      controller.close();
-    },
-  });
 }
 
 // ---- Test Suite ----
@@ -101,9 +91,7 @@ describe("S3StorageAdapter", () => {
     expect(storageAdapter).toBeDefined();
     expect(typeof storageAdapter.saveFile).toBe("function");
     expect(typeof storageAdapter.getFile).toBe("function");
-    expect(typeof storageAdapter.getFileStream).toBe("function");
     expect(typeof storageAdapter.deleteFiles).toBe("function");
-    expect(typeof storageAdapter.fileExists).toBe("function");
     expect(typeof storageAdapter.listFiles).toBe("function");
   });
 
@@ -208,51 +196,6 @@ describe("S3StorageAdapter", () => {
     });
   });
 
-  // ---- getFileStream ----
-
-  describe("getFileStream", () => {
-    it("returns ReadableStream from S3 response", async () => {
-      const bodyContent = new Uint8Array([10, 20, 30]);
-      const stream = makeReadableStream(bodyContent);
-
-      mockSend.mockResolvedValueOnce({
-        Body: {
-          transformToWebStream: vi.fn().mockReturnValue(stream),
-        },
-      });
-
-      const result = await adapter.getFileStream(
-        "originals/abc-123/original.jpg",
-      );
-
-      const cmd = sentCommand(0);
-      expect(cmd).toBeInstanceOf(GetObjectCommand);
-      expect(cmd.input).toEqual({
-        Bucket: "test-bucket",
-        Key: "originals/abc-123/original.jpg",
-      });
-      expect(result).toBeInstanceOf(ReadableStream);
-    });
-
-    it("throws when file not found (NoSuchKey)", async () => {
-      const error = new Error("NoSuchKey");
-      error.name = "NoSuchKey";
-      mockSend.mockRejectedValueOnce(error);
-
-      await expect(adapter.getFileStream("nonexistent/key")).rejects.toThrow(
-        "File not found: nonexistent/key",
-      );
-    });
-
-    it("throws when response body is empty", async () => {
-      mockSend.mockResolvedValueOnce({ Body: undefined });
-
-      await expect(
-        adapter.getFileStream("originals/abc-123/original.jpg"),
-      ).rejects.toThrow("Empty response body");
-    });
-  });
-
   // ---- deleteFiles ----
 
   describe("deleteFiles", () => {
@@ -293,6 +236,34 @@ describe("S3StorageAdapter", () => {
       });
     });
 
+    it("deletes at most 1000 objects per request", async () => {
+      mockSend
+        .mockResolvedValueOnce({
+          Contents: Array.from({ length: 1500 }, (_, i) => ({
+            Key: `processed/abc-123/hls/${i}.ts`,
+          })),
+        })
+        .mockResolvedValue({});
+
+      await adapter.deleteFiles("processed/abc-123/");
+
+      expect(mockSend).toHaveBeenCalledTimes(3);
+      expect(sentCommand(1).input.Delete.Objects).toHaveLength(1000);
+      expect(sentCommand(2).input.Delete.Objects).toHaveLength(500);
+    });
+
+    it("throws when S3 could not delete some objects", async () => {
+      mockSend
+        .mockResolvedValueOnce({ Contents: [{ Key: "prefix/file.jpg" }] })
+        .mockResolvedValueOnce({
+          Errors: [{ Key: "prefix/file.jpg", Code: "AccessDenied" }],
+        });
+
+      await expect(adapter.deleteFiles("prefix/")).rejects.toThrow(
+        "AccessDenied",
+      );
+    });
+
     it("handles empty prefix (no objects to delete)", async () => {
       mockSend.mockResolvedValueOnce({
         Contents: undefined,
@@ -328,52 +299,6 @@ describe("S3StorageAdapter", () => {
         { Key: "prefix/file1.jpg" },
         { Key: "prefix/file2.jpg" },
       ]);
-    });
-  });
-
-  // ---- fileExists ----
-
-  describe("fileExists", () => {
-    it("returns true when file exists", async () => {
-      mockSend.mockResolvedValueOnce({});
-
-      const result = await adapter.fileExists("originals/abc-123/original.jpg");
-
-      const cmd = sentCommand(0);
-      expect(cmd).toBeInstanceOf(HeadObjectCommand);
-      expect(cmd.input).toEqual({
-        Bucket: "test-bucket",
-        Key: "originals/abc-123/original.jpg",
-      });
-      expect(result).toBe(true);
-    });
-
-    it("returns false when file does not exist (NotFound)", async () => {
-      const error = new Error("NotFound");
-      error.name = "NotFound";
-      mockSend.mockRejectedValueOnce(error);
-
-      const result = await adapter.fileExists("nonexistent/key");
-
-      expect(result).toBe(false);
-    });
-
-    it("returns false for NoSuchKey error", async () => {
-      const error = new Error("NoSuchKey");
-      error.name = "NoSuchKey";
-      mockSend.mockRejectedValueOnce(error);
-
-      const result = await adapter.fileExists("nonexistent/key");
-
-      expect(result).toBe(false);
-    });
-
-    it("propagates unexpected errors", async () => {
-      mockSend.mockRejectedValueOnce(new Error("Network failure"));
-
-      await expect(adapter.fileExists("some/key")).rejects.toThrow(
-        "Network failure",
-      );
     });
   });
 

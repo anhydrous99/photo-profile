@@ -141,32 +141,35 @@ describe("POST /api/admin/upload/confirm", () => {
     expect(data.error).toBeDefined();
   });
 
-  it("returns 400 if file not found in S3 (NoSuchKey)", async () => {
-    mockVerifySession.mockResolvedValue({ userId: "admin" });
-    mockPhotoRepositoryFindById.mockResolvedValue(null);
+  it.each(["NoSuchKey", "NotFound"])(
+    "returns 400 if file not found in S3 (%s)",
+    async (errorName) => {
+      mockVerifySession.mockResolvedValue({ userId: "admin" });
+      mockPhotoRepositoryFindById.mockResolvedValue(null);
 
-    const noSuchKeyError = new Error("NoSuchKey");
-    noSuchKeyError.name = "NoSuchKey";
-    mockS3ClientSend.mockRejectedValue(noSuchKeyError);
+      const missingFileError = new Error(errorName);
+      missingFileError.name = errorName;
+      mockS3ClientSend.mockRejectedValue(missingFileError);
 
-    const request = new NextRequest(
-      "http://localhost:3000/api/admin/upload/confirm",
-      {
-        method: "POST",
-        body: JSON.stringify({
-          photoId: "550e8400-e29b-41d4-a716-446655440000",
-          key: "originals/550e8400-e29b-41d4-a716-446655440000/photo.jpg",
-          originalFilename: "photo.jpg",
-        }),
-      },
-    );
+      const request = new NextRequest(
+        "http://localhost:3000/api/admin/upload/confirm",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            photoId: "550e8400-e29b-41d4-a716-446655440000",
+            key: "originals/550e8400-e29b-41d4-a716-446655440000/photo.jpg",
+            originalFilename: "photo.jpg",
+          }),
+        },
+      );
 
-    const response = await POST(request);
-    const data = await response.json();
+      const response = await POST(request);
+      const data = await response.json();
 
-    expect(response.status).toBe(400);
-    expect(data.error).toBe("File not found in S3");
-  });
+      expect(response.status).toBe(400);
+      expect(data.error).toBe("File not found in S3");
+    },
+  );
 
   it("returns 400 if uploaded file is empty (ContentLength === 0)", async () => {
     mockVerifySession.mockResolvedValue({ userId: "admin" });

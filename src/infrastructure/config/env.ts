@@ -41,17 +41,11 @@ const envSchema = z
     LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).optional(),
     DYNAMODB_ENDPOINT: z.string().optional(),
     DYNAMODB_TABLE_PREFIX: z.string().optional().default(""),
-    TRUSTED_PROXIES: z
+    // Set to "true" only behind a proxy that overwrites x-real-ip.
+    TRUST_PROXY: z
       .string()
       .optional()
-      .transform((val) => {
-        if (!val) return [];
-        return val
-          .split(",")
-          .map((ip) => ip.trim())
-          .filter((ip) => ip.length > 0);
-      })
-      .describe("Comma-separated list of trusted proxy IP addresses"),
+      .transform((value) => value === "true"),
   })
   .superRefine((data, ctx) => {
     if (data.STORAGE_BACKEND === "s3") {

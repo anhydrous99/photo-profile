@@ -56,26 +56,3 @@ export async function enforceMinimumDuration<T>(
     throw error;
   }
 }
-
-/**
- * Add random jitter to execution time
- *
- * Adds a small random delay to make timing attacks statistically harder.
- * This provides defense in depth when combined with minimum duration enforcement.
- *
- * @param maxJitterMs - Maximum jitter in milliseconds (default: 100ms)
- * @returns Promise that resolves after random delay
- *
- * @example
- * await enforceMinimumDuration(async () => {
- *   const result = await authenticate();
- *   await addRandomJitter(50); // Add 0-50ms random delay
- *   return result;
- * }, 1000);
- */
-export async function addRandomJitter(
-  maxJitterMs: number = 100,
-): Promise<void> {
-  const jitter = Math.random() * maxJitterMs;
-  await new Promise((resolve) => setTimeout(resolve, jitter));
-}

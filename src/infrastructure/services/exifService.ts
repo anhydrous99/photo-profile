@@ -65,13 +65,14 @@ const FLASH_MAP: Record<number, string> = {
  * Format ExposureTime (seconds) into photographer-friendly string
  *
  * @param exposureTime - Exposure time in seconds (e.g. 0.004 for 1/250s)
- * @returns Formatted string like "1/250" or "30s", or null if input is null/undefined
+ * @returns Formatted string like "1/250", "0.8s" or "30s", or null if unknown
  */
 function formatShutterSpeed(
   exposureTime: number | undefined | null,
 ): string | null {
-  if (exposureTime == null) return null;
-  if (exposureTime >= 1) return `${exposureTime}s`;
+  if (!exposureTime) return null;
+  // Cameras show 0.3s and longer as decimals; 1/x would turn 0.8s into "1/1"
+  if (exposureTime >= 0.3) return `${Number(exposureTime.toFixed(1))}s`;
   return `1/${Math.round(1 / exposureTime)}`;
 }
 

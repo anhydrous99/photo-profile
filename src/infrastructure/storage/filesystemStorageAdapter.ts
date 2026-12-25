@@ -1,7 +1,5 @@
-import { mkdir, writeFile, readFile, rm, readdir, access } from "fs/promises";
-import { createReadStream } from "fs";
+import { mkdir, writeFile, readFile, rm, readdir } from "fs/promises";
 import { join, dirname } from "path";
-import { Readable } from "stream";
 import { env } from "@/infrastructure/config/env";
 import { assertValidUUID } from "@/infrastructure/validation";
 import type { StorageAdapter } from "./types";
@@ -36,31 +34,24 @@ export class FilesystemStorageAdapter implements StorageAdapter {
 
   async getFile(key: string): Promise<Buffer> {
     validatePhotoKeyIfApplicable(key);
-    return readFile(this.resolvePath(key));
-  }
-
-  async getFileStream(key: string): Promise<ReadableStream> {
-    validatePhotoKeyIfApplicable(key);
-    const filePath = this.resolvePath(key);
-    await access(filePath);
-    const nodeStream = createReadStream(filePath);
-    return Readable.toWeb(nodeStream) as ReadableStream;
+    try {
+      return await readFile(this.resolvePath(key));
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        "code" in error &&
+        error.code === "ENOENT"
+      ) {
+        throw new Error(`File not found: ${key}`);
+      }
+      throw error;
+    }
   }
 
   async deleteFiles(prefix: string): Promise<void> {
     validatePhotoKeyIfApplicable(prefix);
     const dirPath = this.resolvePath(prefix);
     await rm(dirPath, { recursive: true, force: true });
-  }
-
-  async fileExists(key: string): Promise<boolean> {
-    validatePhotoKeyIfApplicable(key);
-    try {
-      await access(this.resolvePath(key));
-      return true;
-    } catch {
-      return false;
-    }
   }
 
   async listFiles(prefix: string): Promise<string[]> {

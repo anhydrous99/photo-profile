@@ -161,30 +161,4 @@ export class PhotoRandomService {
       };
     });
   }
-
-  async findRandomFromPublishedAlbums(
-    limit: number,
-    options?: { weighted?: boolean },
-  ): Promise<Photo[]> {
-    const result = await this.fetchReadyPhotosFromPublishedAlbums();
-    if (!result) return [];
-
-    const { readyPhotos, photoToBestRank, albumsWithRank } = result;
-
-    if (options?.weighted && albumsWithRank.length > 1) {
-      const maxRankIndex = albumsWithRank.length - 1;
-      const weights = readyPhotos.map((photo) => {
-        const rank = photoToBestRank.get(photo.id) ?? maxRankIndex;
-        return calculateAlbumWeight(rank, maxRankIndex);
-      });
-      return weightedSample(
-        readyPhotos,
-        weights,
-        Math.min(limit, readyPhotos.length),
-      );
-    }
-
-    shuffleArray(readyPhotos);
-    return readyPhotos.slice(0, limit);
-  }
 }

@@ -5,9 +5,7 @@ export interface AlbumRepository {
   findAll(): Promise<Album[]>;
   findPublished(): Promise<Album[]>;
   save(album: Album): Promise<void>;
-  delete(id: string): Promise<void>;
   getPhotoCounts(): Promise<Map<string, number>>;
   updateSortOrders(albumIds: string[]): Promise<void>;
   deleteAlbumOnly(albumId: string): Promise<void>;
-  deleteAlbumAndPhotos(albumId: string): Promise<{ deletedPhotoIds: string[] }>;
 }

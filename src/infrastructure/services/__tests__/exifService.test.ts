@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
+import fs from "fs/promises";
+import os from "os";
 import path from "path";
+import sharp from "sharp";
 import { extractExifData } from "@/infrastructure/services/exifService";
 
 const fixturesDir = path.join(process.cwd(), "src/__tests__/fixtures");
@@ -101,6 +104,33 @@ describe("extractExifData", () => {
         path.join(fixturesDir, "tiny-portrait.jpg"),
       );
       expect(result!.cameraModel).toBe("Pro 50");
+    });
+  });
+
+  describe("shutter speed", () => {
+    it.each([
+      ["1/250", "1/250"],
+      ["1/4", "1/4"],
+      ["1/2", "0.5s"],
+      ["8/10", "0.8s"],
+      ["13/10", "1.3s"],
+      ["30/1", "30s"],
+    ])("formats %s as %s", async (exposure, expected) => {
+      const image = await sharp({
+        create: { width: 4, height: 4, channels: 3, background: "red" },
+      })
+        .withExif({ IFD2: { ExposureTime: exposure } })
+        .jpeg()
+        .toBuffer();
+      const file = path.join(
+        await fs.mkdtemp(path.join(os.tmpdir(), "exif-test-")),
+        "photo.jpg",
+      );
+      await fs.writeFile(file, image);
+
+      expect((await extractExifData(file))?.shutterSpeed).toBe(expected);
+
+      await fs.rm(path.dirname(file), { recursive: true });
     });
   });
 

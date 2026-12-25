@@ -163,12 +163,9 @@ export default function UploadPage() {
 
       setItems((prev) => prev.map((i) => (i.id === id ? retriedItem : i)));
 
-      // Restart queue processing
-      if (!isUploading) {
-        processQueue([retriedItem]);
-      }
+      processQueue([retriedItem]);
     },
-    [items, isUploading, processQueue],
+    [items, processQueue],
   );
 
   // Count stats
@@ -222,7 +219,10 @@ export default function UploadPage() {
         </div>
       )}
 
-      <UploadQueue items={items} onRetry={handleRetry} />
+      <UploadQueue
+        items={items}
+        onRetry={isUploading ? undefined : handleRetry}
+      />
 
       {stats.total > 0 && (
         <div className="mt-4 text-sm text-gray-500">

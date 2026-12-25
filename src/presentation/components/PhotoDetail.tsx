@@ -27,7 +27,9 @@ interface PhotoDetailProps {
 export function PhotoDetail({ photo }: PhotoDetailProps) {
   const router = useRouter();
   const [description, setDescription] = useState(photo.description ?? "");
-  const [originalDescription] = useState(photo.description ?? "");
+  const [savedDescription, setSavedDescription] = useState(
+    photo.description ?? "",
+  );
   const [saveStatus, setSaveStatus] = useState<
     "idle" | "saving" | "saved" | "error"
   >("idle");
@@ -35,7 +37,7 @@ export function PhotoDetail({ photo }: PhotoDetailProps) {
 
   const handleDescriptionBlur = async () => {
     // Only save if value changed
-    if (description === originalDescription) {
+    if (description === savedDescription) {
       return;
     }
 
@@ -52,6 +54,7 @@ export function PhotoDetail({ photo }: PhotoDetailProps) {
         throw new Error("Failed to save");
       }
 
+      setSavedDescription(description);
       setSaveStatus("saved");
       // Clear "Saved" indicator after 2 seconds
       setTimeout(() => setSaveStatus("idle"), 2000);

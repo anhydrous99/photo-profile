@@ -22,11 +22,10 @@ export function getPhotoRepository(): DynamoDBPhotoRepository {
 /**
  * Get the singleton AlbumRepository instance.
  * Returns the same instance across all calls (memoized).
- * Automatically injects the PhotoRepository dependency.
  */
 export function getAlbumRepository(): DynamoDBAlbumRepository {
   if (!_albumRepo) {
-    _albumRepo = new DynamoDBAlbumRepository(getPhotoRepository());
+    _albumRepo = new DynamoDBAlbumRepository();
   }
   return _albumRepo;
 }

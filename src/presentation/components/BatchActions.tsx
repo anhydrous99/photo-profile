@@ -43,15 +43,17 @@ export function BatchActions({
     setIsProcessing(true);
 
     try {
-      const results = await Promise.all(
-        Array.from(selectedIds).map((photoId) =>
-          fetch(`/api/admin/photos/${photoId}/albums`, {
+      // One at a time: each photo takes the position after the previous one
+      const results: Response[] = [];
+      for (const photoId of selectedIds) {
+        results.push(
+          await fetch(`/api/admin/photos/${photoId}/albums`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ albumId: selectedAlbumId }),
           }),
-        ),
-      );
+        );
+      }
 
       const errors = results.filter((r) => !r.ok);
       if (errors.length > 0) {

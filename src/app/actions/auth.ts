@@ -49,8 +49,6 @@ export async function login(
 ): Promise<LoginState> {
   // Enforce minimum duration to prevent timing attacks
   return enforceMinimumDuration(async () => {
-    // Get client IP with spoofing protection
-    // Only trusts x-forwarded-for from TRUSTED_PROXIES configuration
     const ip = await getClientIP();
 
     // Check rate limit first

@@ -3,6 +3,7 @@ import {
   getCachedPublishedPhotoPool,
   sampleWeighted,
 } from "@/lib/cachedPhotoPool";
+import { toPhotoData } from "@/lib/photoData";
 import { HomepageClient } from "@/presentation/components/HomepageClient";
 
 export async function HomepagePhotos() {
@@ -19,20 +20,5 @@ export async function HomepagePhotos() {
     );
   }
 
-  return (
-    <HomepageClient
-      photos={photos.map((p) => ({
-        id: p.id,
-        title: p.title,
-        description: p.description,
-        originalFilename: p.originalFilename,
-        blurDataUrl: p.blurDataUrl,
-        exifData: p.exifData,
-        width: p.width,
-        height: p.height,
-        mediaType: p.mediaType,
-        durationMs: p.durationMs,
-      }))}
-    />
-  );
+  return <HomepageClient photos={photos.map(toPhotoData)} />;
 }

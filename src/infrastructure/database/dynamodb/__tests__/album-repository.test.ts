@@ -2,7 +2,7 @@
 /**
  * Integration tests for DynamoDBAlbumRepository.
  *
- * Tests full CRUD lifecycle, GSI queries, denormalized counts, sort order
+ * Tests full CRUD lifecycle, GSI queries, photo counts, sort order
  * operations, cascade deletes, batch operations, and toDomain/toDatabase
  * round-trip serialization against DynamoDB Local.
  */
@@ -160,7 +160,7 @@ describe("DynamoDBAlbumRepository", () => {
     photoCounter = 0;
     await cleanAllTables();
     photoRepo = new DynamoDBPhotoRepository();
-    repo = new DynamoDBAlbumRepository(photoRepo);
+    repo = new DynamoDBAlbumRepository();
   }, 15000);
 
   // ---- CRUD basics ----
@@ -215,45 +215,6 @@ describe("DynamoDBAlbumRepository", () => {
       expect(result).not.toBeNull();
       expect(result!.title).toBe("Updated");
     });
-
-    it("delete() removes album and findById() returns null", async () => {
-      const album = makeAlbum();
-      await repo.save(album);
-      expect(await repo.findById(album.id)).not.toBeNull();
-
-      await repo.delete(album.id);
-      expect(await repo.findById(album.id)).toBeNull();
-    });
-
-    it("delete() cascades to AlbumPhotos entries", async () => {
-      const album = makeAlbum();
-      await repo.save(album);
-
-      const photo = makePhoto();
-      await insertPhoto(photo);
-      await insertAlbumPhoto(album.id, photo.id, 0);
-
-      await repo.delete(album.id);
-
-      // AlbumPhotos entry should be removed
-      const albumPhotos = await docClient.send(
-        new ScanCommand({
-          TableName: TABLE_NAMES.ALBUM_PHOTOS,
-          FilterExpression: "albumId = :albumId",
-          ExpressionAttributeValues: { ":albumId": album.id },
-        }),
-      );
-      expect(albumPhotos.Items ?? []).toHaveLength(0);
-
-      // Photo record should still exist
-      const photoResult = await docClient.send(
-        new GetCommand({
-          TableName: TABLE_NAMES.PHOTOS,
-          Key: { id: photo.id },
-        }),
-      );
-      expect(photoResult.Item).toBeDefined();
-    });
   });
 
   // ---- Query methods ----
@@ -305,13 +266,12 @@ describe("DynamoDBAlbumRepository", () => {
       expect(results[2].id).toBe(a1.id); // sortOrder 2
     });
 
-    it("getPhotoCounts() returns correct count per album using denormalized photoCount", async () => {
+    it("getPhotoCounts() counts the photos in each album", async () => {
       const album1 = makeAlbum({ sortOrder: 0 });
       const album2 = makeAlbum({ sortOrder: 1 });
       await repo.save(album1);
       await repo.save(album2);
 
-      // Insert photos and junction entries, update denormalized counts
       const p1 = makePhoto();
       const p2 = makePhoto();
       const p3 = makePhoto();
@@ -319,10 +279,15 @@ describe("DynamoDBAlbumRepository", () => {
       await insertPhoto(p2);
       await insertPhoto(p3);
 
-      // Use photoRepo.addToAlbum to correctly maintain denormalized counts
       await photoRepo.addToAlbum(p1.id, album1.id);
       await photoRepo.addToAlbum(p2.id, album1.id);
       await photoRepo.addToAlbum(p3.id, album2.id);
+
+      // Saving an album or removing twice must not disturb the counts
+      await repo.save({ ...album1, isPublished: true });
+      await photoRepo.addToAlbum(p1.id, album2.id);
+      await photoRepo.removeFromAlbum(p1.id, album2.id);
+      await photoRepo.removeFromAlbum(p1.id, album2.id);
 
       const counts = await repo.getPhotoCounts();
       expect(counts.get(album1.id)).toBe(2);
@@ -332,15 +297,6 @@ describe("DynamoDBAlbumRepository", () => {
     it("getPhotoCounts() returns empty Map when no albums exist", async () => {
       const counts = await repo.getPhotoCounts();
       expect(counts.size).toBe(0);
-    });
-
-    it("getPhotoCounts() returns 0 for album with no photos", async () => {
-      const album = makeAlbum();
-      await repo.save(album);
-
-      const counts = await repo.getPhotoCounts();
-      // Album exists with default photoCount=0
-      expect(counts.get(album.id)).toBe(0);
     });
   });
 
@@ -364,6 +320,11 @@ describe("DynamoDBAlbumRepository", () => {
       expect(r3!.sortOrder).toBe(0);
       expect(r2!.sortOrder).toBe(1);
       expect(r1!.sortOrder).toBe(2);
+    });
+
+    it("updateSortOrders() does not create deleted albums", async () => {
+      await repo.updateSortOrders(["deleted-album"]);
+      expect(await repo.findById("deleted-album")).toBeNull();
     });
 
     it("updateSortOrders() handles batch > 25 albums", async () => {
@@ -392,7 +353,7 @@ describe("DynamoDBAlbumRepository", () => {
     });
   });
 
-  // ---- deleteAlbumOnly / deleteAlbumAndPhotos ----
+  // ---- deleteAlbumOnly ----
 
   describe("deleteAlbumOnly", () => {
     it("deletes album and AlbumPhotos entries, preserves photos", async () => {
@@ -449,60 +410,6 @@ describe("DynamoDBAlbumRepository", () => {
         );
         expect(r.Item).toBeDefined();
       }
-    });
-  });
-
-  describe("deleteAlbumAndPhotos", () => {
-    it("deletes album, AlbumPhotos, and photos via PhotoRepository", async () => {
-      const album = makeAlbum();
-      await repo.save(album);
-
-      const p1 = makePhoto();
-      const p2 = makePhoto();
-      await insertPhoto(p1);
-      await insertPhoto(p2);
-      await insertAlbumPhoto(album.id, p1.id, 0);
-      await insertAlbumPhoto(album.id, p2.id, 1);
-
-      const result = await repo.deleteAlbumAndPhotos(album.id);
-
-      // Should return the photo IDs
-      expect(result.deletedPhotoIds).toHaveLength(2);
-      expect(result.deletedPhotoIds).toContain(p1.id);
-      expect(result.deletedPhotoIds).toContain(p2.id);
-
-      // Album should be deleted
-      expect(await repo.findById(album.id)).toBeNull();
-
-      // AlbumPhotos entries should be removed
-      const albumPhotos = await docClient.send(
-        new ScanCommand({
-          TableName: TABLE_NAMES.ALBUM_PHOTOS,
-          FilterExpression: "albumId = :albumId",
-          ExpressionAttributeValues: { ":albumId": album.id },
-        }),
-      );
-      expect(albumPhotos.Items ?? []).toHaveLength(0);
-
-      // Photo records should be deleted (via PhotoRepository.delete cascade)
-      const photo1Result = await docClient.send(
-        new GetCommand({ TableName: TABLE_NAMES.PHOTOS, Key: { id: p1.id } }),
-      );
-      expect(photo1Result.Item).toBeUndefined();
-
-      const photo2Result = await docClient.send(
-        new GetCommand({ TableName: TABLE_NAMES.PHOTOS, Key: { id: p2.id } }),
-      );
-      expect(photo2Result.Item).toBeUndefined();
-    });
-
-    it("returns empty array for empty album", async () => {
-      const album = makeAlbum();
-      await repo.save(album);
-
-      const result = await repo.deleteAlbumAndPhotos(album.id);
-      expect(result.deletedPhotoIds).toHaveLength(0);
-      expect(await repo.findById(album.id)).toBeNull();
     });
   });
 

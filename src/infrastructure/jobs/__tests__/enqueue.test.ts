@@ -1,45 +1,59 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mockEnqueueSQS = vi.hoisted(() => vi.fn());
+const mockProcessPhoto = vi.hoisted(() => vi.fn());
+const mockEnv = vi.hoisted(() => ({ STORAGE_BACKEND: "s3" }));
 
-vi.mock("../sqsEnqueue", () => ({
-  enqueueSQS: mockEnqueueSQS,
+vi.mock("../sqsEnqueue", () => ({ enqueueSQS: mockEnqueueSQS }));
+vi.mock("../processPhoto", () => ({ processPhoto: mockProcessPhoto }));
+vi.mock("@/infrastructure/config/env", () => ({ env: mockEnv }));
+vi.mock("@/infrastructure/logging/logger", () => ({
+  logger: { error: vi.fn() },
 }));
+
+import { enqueueImageProcessing } from "../enqueue";
 
 describe("enqueueImageProcessing", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockEnv.STORAGE_BACKEND = "s3";
   });
 
-  it("calls enqueueSQS with correct args", async () => {
-    mockEnqueueSQS.mockResolvedValueOnce("sqs-msg-id-123");
-
-    const { enqueueImageProcessing } = await import("../enqueue");
-    const result = await enqueueImageProcessing(
-      "photo-001",
-      "originals/photo-001/image.jpg",
-    );
+  it("sends the job to SQS when files are in S3", async () => {
+    await enqueueImageProcessing("photo-001", "originals/photo-001/image.jpg");
 
     expect(mockEnqueueSQS).toHaveBeenCalledWith(
       "photo-001",
       "originals/photo-001/image.jpg",
     );
-    expect(result).toBe("sqs-msg-id-123");
+    expect(mockProcessPhoto).not.toHaveBeenCalled();
   });
 
-  it("propagates enqueueSQS errors", async () => {
+  it("propagates SQS errors", async () => {
     mockEnqueueSQS.mockRejectedValueOnce(new Error("SQS unavailable"));
 
-    const { enqueueImageProcessing } = await import("../enqueue");
     await expect(
       enqueueImageProcessing("photo-001", "originals/photo-001/image.jpg"),
     ).rejects.toThrow("SQS unavailable");
   });
 
-  it("re-exports ImageJobData and ImageJobResult types", async () => {
-    const enqueueModule = await import("../enqueue");
+  it("processes local files one at a time, and goes on after a failure", async () => {
+    mockEnv.STORAGE_BACKEND = "filesystem";
+    let failFirst: (error: Error) => void = () => {};
+    mockProcessPhoto
+      .mockReturnValueOnce(new Promise((_, reject) => (failFirst = reject)))
+      .mockResolvedValueOnce(undefined);
 
-    // Verify the module exports the enqueueImageProcessing function
-    expect(typeof enqueueModule.enqueueImageProcessing).toBe("function");
+    await enqueueImageProcessing("photo-001", "originals/photo-001/a.jpg");
+    await enqueueImageProcessing("photo-002", "originals/photo-002/b.jpg");
+    await vi.waitFor(() => expect(mockProcessPhoto).toHaveBeenCalledTimes(1));
+
+    failFirst(new Error("corrupt file"));
+    await vi.waitFor(() => expect(mockProcessPhoto).toHaveBeenCalledTimes(2));
+    expect(mockProcessPhoto).toHaveBeenLastCalledWith({
+      photoId: "photo-002",
+      originalKey: "originals/photo-002/b.jpg",
+    });
+    expect(mockEnqueueSQS).not.toHaveBeenCalled();
   });
 });

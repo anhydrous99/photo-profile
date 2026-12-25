@@ -14,7 +14,6 @@ import sharp from "sharp";
 import {
   generateDerivatives,
   generateBlurPlaceholder,
-  getImageMetadata,
 } from "@/infrastructure/services/imageService";
 import {
   THUMBNAIL_SIZES,
@@ -89,36 +88,15 @@ describe("THUMBNAIL_SIZES", () => {
   });
 });
 
-describe("getImageMetadata", () => {
-  it("returns correct width and height for tiny-landscape.jpg", async () => {
-    const meta = await getImageMetadata(
-      path.join(fixturesDir, "tiny-landscape.jpg"),
-    );
-    expect(meta.width).toBe(8);
-    expect(meta.height).toBe(6);
-  });
-
-  it("returns correct format for tiny-landscape.jpg", async () => {
-    const meta = await getImageMetadata(
-      path.join(fixturesDir, "tiny-landscape.jpg"),
-    );
-    expect(meta.format).toBe("jpeg");
-  });
-});
-
 describe("generateDerivatives", () => {
   describe("with tiny fixture (8px wide)", () => {
-    it("returns empty array since all sizes exceed original width", async () => {
+    it("writes every size at the original width, without upscaling", async () => {
       const tinyPath = path.join(fixturesDir, "tiny-landscape.jpg");
       const result = await generateDerivatives(tinyPath, outputDir);
-      expect(result).toEqual([]);
-    });
-
-    it("creates output directory but writes no files", async () => {
-      const tinyPath = path.join(fixturesDir, "tiny-landscape.jpg");
-      await generateDerivatives(tinyPath, outputDir);
-      const files = await fs.readdir(outputDir);
-      expect(files).toHaveLength(0);
+      expect(result).toHaveLength(8);
+      for (const file of result) {
+        expect((await sharp(file).metadata()).width).toBe(8);
+      }
     });
   });
 
@@ -127,7 +105,8 @@ describe("generateDerivatives", () => {
       const source = await fs.readFile(imageServicePath, "utf8");
 
       expect(source).toContain(".rotate()");
-      expect(source).toContain(".withMetadata()");
+      expect(source).toContain('.withIccProfile("srgb")');
+      expect(source).not.toContain(".withMetadata(");
       expect(source).toContain("withoutEnlargement: true");
       expect(source).toContain('fit: "inside"');
       expect(WEBP_QUALITY).toBe(82);
@@ -138,19 +117,6 @@ describe("generateDerivatives", () => {
   });
 
   describe("with 400px-wide image", () => {
-    it("returns exactly 2 paths (300w.webp and 300w.avif)", async () => {
-      const result = await generateDerivatives(largeFixturePath, outputDir);
-      expect(result).toHaveLength(2);
-      expect(result[0]).toContain("300w.webp");
-      expect(result[1]).toContain("300w.avif");
-    });
-
-    it("output directory contains exactly 300w.webp and 300w.avif", async () => {
-      await generateDerivatives(largeFixturePath, outputDir);
-      const files = (await fs.readdir(outputDir)).sort();
-      expect(files).toEqual(["300w.avif", "300w.webp"]);
-    });
-
     it("generates valid WebP output at correct width", async () => {
       await generateDerivatives(largeFixturePath, outputDir);
       const webpMeta = await sharp(
@@ -169,6 +135,27 @@ describe("generateDerivatives", () => {
       expect(avifMeta.format).toBe("heif");
       expect(avifMeta.width).toBe(300);
     });
+  });
+
+  it("keeps the color profile but drops EXIF, including GPS", async () => {
+    const input = path.join(outputDir, "gps.jpg");
+    await sharp({
+      create: { width: 40, height: 30, channels: 3, background: "red" },
+    })
+      .withExif({
+        IFD0: { Make: "Canon" },
+        IFD3: { GPSLatitudeRef: "N", GPSLatitude: "48/1 51/1 24/1" },
+      })
+      .jpeg()
+      .toFile(input);
+    expect((await sharp(input).metadata()).exif).toBeDefined();
+
+    for (const file of await generateDerivatives(input, outputDir)) {
+      const metadata = await sharp(file).metadata();
+      expect(metadata.exif).toBeUndefined();
+      expect(metadata.xmp).toBeUndefined();
+      expect(metadata.icc).toBeDefined();
+    }
   });
 
   describe("with 2400px-wide image", () => {

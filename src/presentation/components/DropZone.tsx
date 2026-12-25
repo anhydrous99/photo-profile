@@ -78,7 +78,6 @@ export function DropZone({
     "image/jpeg": [".jpg", ".jpeg"],
     "image/png": [".png"],
     "image/webp": [".webp"],
-    "image/heic": [".heic"],
     ...(videoEnabled
       ? {
           "video/mp4": [".mp4"],
@@ -124,8 +123,8 @@ export function DropZone({
           </p>
           <p className="mt-4 text-xs text-text-tertiary">
             {videoEnabled
-              ? "JPEG, PNG, WebP, HEIC up to 100MB; MP4, MOV, WebM up to 2GB"
-              : "JPEG, PNG, WebP, HEIC up to 100MB each"}
+              ? "JPEG, PNG, WebP up to 100MB; MP4, MOV, WebM up to 2GB"
+              : "JPEG, PNG, WebP up to 100MB each"}
           </p>
         </>
       )}

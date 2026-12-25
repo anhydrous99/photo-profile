@@ -9,8 +9,8 @@ const albumRepository = getAlbumRepository();
 
 const createAlbumSchema = z.object({
   title: z.string().min(1).max(100),
-  description: z.string().max(500).optional(),
-  tags: z.string().max(200).optional(),
+  description: z.string().max(500).nullable().optional(),
+  tags: z.string().max(200).nullable().optional(),
 });
 
 /**
@@ -41,7 +41,7 @@ export async function GET() {
  *
  * Creates a new album.
  *
- * Request body: { title: string, description?: string, tags?: string }
+ * Request body: { title: string, description?: string | null, tags?: string | null }
  * Returns: Created album with 201 status
  */
 export async function POST(request: NextRequest) {

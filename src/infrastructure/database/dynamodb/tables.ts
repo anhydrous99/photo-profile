@@ -85,9 +85,9 @@ export async function deleteTables(): Promise<void> {
  *
  * Access patterns:
  * - findById(id) → PK lookup
- * - findByStatus(status) → GSI1 query
+ * - findStaleProcessing(thresholdMs) → GSI1 query
  * - findPaginated(status?, cursor?) → GSI1 query with cursor
- * - findAll() → GSI2 scan on _type="PHOTO"
+ * - findPaginated(cursor?) → GSI2 query on _type="PHOTO"
  */
 async function createPhotosTable(client: typeof dynamodbClient): Promise<void> {
   try {

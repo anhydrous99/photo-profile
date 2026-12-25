@@ -5,21 +5,14 @@ import {
   QueryCommand,
   ScanCommand,
   BatchWriteCommand,
-  UpdateCommand,
 } from "@aws-sdk/lib-dynamodb";
 import { docClient } from "../client";
+import { updateIfExists } from "../updateIfExists";
 import { TABLE_NAMES } from "../tables";
 import type { AlbumRepository } from "@/domain/repositories/AlbumRepository";
 import type { Album } from "@/domain/entities/Album";
-import type { DynamoDBPhotoRepository } from "./DynamoDBPhotoRepository";
 
 export class DynamoDBAlbumRepository implements AlbumRepository {
-  private photoRepo: DynamoDBPhotoRepository;
-
-  constructor(photoRepo: DynamoDBPhotoRepository) {
-    this.photoRepo = photoRepo;
-  }
-
   async findById(id: string): Promise<Album | null> {
     const result = await docClient.send(
       new GetCommand({
@@ -66,32 +59,28 @@ export class DynamoDBAlbumRepository implements AlbumRepository {
     );
   }
 
-  async delete(id: string): Promise<void> {
-    await docClient.send(
-      new DeleteCommand({
-        TableName: TABLE_NAMES.ALBUMS,
-        Key: { id },
-      }),
-    );
-
-    await this.deleteAlbumPhotosEntries(id);
-  }
-
   async getPhotoCounts(): Promise<Map<string, number>> {
-    const result = await docClient.send(
-      new ScanCommand({
-        TableName: TABLE_NAMES.ALBUMS,
-        ProjectionExpression: "id, photoCount",
-      }),
-    );
-
+    // Counted from the membership rows: a stored counter drifts out of sync
     const counts = new Map<string, number>();
-    for (const item of result.Items ?? []) {
-      counts.set(
-        item.id as string,
-        (item.photoCount as number | undefined) ?? 0,
+    let lastKey: Record<string, unknown> | undefined;
+
+    do {
+      const result = await docClient.send(
+        new ScanCommand({
+          TableName: TABLE_NAMES.ALBUM_PHOTOS,
+          ProjectionExpression: "albumId",
+          ExclusiveStartKey: lastKey,
+        }),
       );
-    }
+
+      for (const item of result.Items ?? []) {
+        const albumId = item.albumId as string;
+        counts.set(albumId, (counts.get(albumId) ?? 0) + 1);
+      }
+
+      lastKey = result.LastEvaluatedKey;
+    } while (lastKey);
+
     return counts;
   }
 
@@ -99,14 +88,13 @@ export class DynamoDBAlbumRepository implements AlbumRepository {
     for (let i = 0; i < albumIds.length; i += 25) {
       const batch = albumIds.slice(i, i + 25);
       const updatePromises = batch.map((albumId, batchIndex) =>
-        docClient.send(
-          new UpdateCommand({
-            TableName: TABLE_NAMES.ALBUMS,
-            Key: { id: albumId },
-            UpdateExpression: "SET sortOrder = :order",
-            ExpressionAttributeValues: { ":order": i + batchIndex },
-          }),
-        ),
+        updateIfExists({
+          TableName: TABLE_NAMES.ALBUMS,
+          Key: { id: albumId },
+          UpdateExpression: "SET sortOrder = :order",
+          ConditionExpression: "attribute_exists(id)",
+          ExpressionAttributeValues: { ":order": i + batchIndex },
+        }),
       );
       await Promise.all(updatePromises);
     }
@@ -120,26 +108,6 @@ export class DynamoDBAlbumRepository implements AlbumRepository {
         Key: { id: albumId },
       }),
     );
-  }
-
-  async deleteAlbumAndPhotos(
-    albumId: string,
-  ): Promise<{ deletedPhotoIds: string[] }> {
-    const photoIds = await this.getAlbumPhotoIds(albumId);
-    const deletedPhotoIds: string[] = [...photoIds];
-
-    for (const photoId of photoIds) {
-      await this.photoRepo.delete(photoId);
-    }
-
-    await docClient.send(
-      new DeleteCommand({
-        TableName: TABLE_NAMES.ALBUMS,
-        Key: { id: albumId },
-      }),
-    );
-
-    return { deletedPhotoIds };
   }
 
   private async getAlbumPhotoIds(albumId: string): Promise<string[]> {

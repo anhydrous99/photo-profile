@@ -62,8 +62,8 @@ export async function POST(_request: NextRequest, context: RouteContext) {
       photo.updatedAt = new Date();
       await photoRepository.save(photo);
 
-      // Videos are re-submitted to MediaConvert; images are re-enqueued to SQS.
-      const reprocess =
+      // Videos are re-submitted to MediaConvert; images are re-enqueued.
+      const reprocess: Promise<unknown> =
         photo.mediaType === "video"
           ? submitVideoTranscode({ photoId: id, originalKey: originalPath })
           : enqueueImageProcessing(id, originalPath);
