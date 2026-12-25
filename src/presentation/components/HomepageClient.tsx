@@ -48,10 +48,9 @@ export function HomepageClient({
   // Split photos: first = hero, rest = grid
   const heroPhoto = photos[0];
   const gridPhotos = photos.slice(1);
-  const heroW = heroPhoto.width ?? 3;
-  const heroH = heroPhoto.height ?? 2;
+  const heroAspectRatio = (heroPhoto.width ?? 3) / (heroPhoto.height ?? 2);
   // Cap height at 80vh through the width: max-height would crop the photo.
-  const heroWidth = `min(100vw, ${(80 * heroW) / heroH}vh)`;
+  const heroWidth = `min(100vw, ${80 * heroAspectRatio}vh)`;
 
   const handlePhotoClick = (index: number) => {
     setLightboxIndex(index);
@@ -79,7 +78,7 @@ export function HomepageClient({
           type="button"
           onClick={() => handlePhotoClick(0)}
           className="group relative mx-auto block max-w-full cursor-pointer overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ring-offset"
-          style={{ width: heroWidth, aspectRatio: `${heroW} / ${heroH}` }}
+          style={{ width: heroWidth, aspectRatio: heroAspectRatio }}
           aria-label={`View ${heroPhoto.title || heroPhoto.originalFilename}`}
         >
           <FadeImage
@@ -89,6 +88,8 @@ export function HomepageClient({
             sizes={heroWidth}
             preload
             maxWidth={heroPhoto.width ?? undefined}
+            // Whole photo even if the stored dimensions are missing or wrong
+            objectFit="contain"
             className="transition-transform duration-700 ease-out group-hover:scale-[1.02]"
           />
           {heroPhoto.mediaType === "video" && (
