@@ -1,4 +1,4 @@
-import sharp from "sharp";
+import sharp, { type Metadata } from "sharp";
 import fs from "fs/promises";
 import path from "path";
 import {
@@ -15,9 +15,7 @@ import {
  * @param inputPath - Path to the image file
  * @returns Sharp metadata including width, height, format, etc.
  */
-export async function getImageMetadata(
-  inputPath: string,
-): Promise<sharp.Metadata> {
+export async function getImageMetadata(inputPath: string): Promise<Metadata> {
   return sharp(inputPath).metadata();
 }
 
@@ -88,6 +86,8 @@ export async function generateDerivatives(
       .avif({
         quality: AVIF_QUALITY,
         effort: AVIF_EFFORT,
+        // sharp 0.35 defaults to "iq", which makes files much larger at this quality
+        tune: "ssim",
       })
       .toFile(avifPath);
     generatedPaths.push(avifPath);

@@ -13,8 +13,8 @@ HANDLER_ENTRY="src/infrastructure/jobs/lambdaHandler.ts"
 HANDLER_OUT="src/infrastructure/jobs/lambdaHandler.js"
 VIDEO_HANDLER_ENTRY="src/infrastructure/jobs/videoCompleteHandler.ts"
 VIDEO_HANDLER_OUT="src/infrastructure/jobs/videoCompleteHandler.js"
-SHARP_VERSION="0.34.5"
-SHARP_LIBVIPS_VERSION="1.2.4"
+SHARP_VERSION="0.35.6"
+SHARP_LIBVIPS_VERSION="1.3.5"
 LAMBDA_SIZE_LIMIT_MB=250
 
 echo "=== Lambda Build Script ==="

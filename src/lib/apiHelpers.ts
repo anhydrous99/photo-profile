@@ -31,8 +31,7 @@ export async function withAuth<T>(
 // ============================================================================
 
 type ValidationResult<T> =
-  | { data: T; error: null }
-  | { data: null; error: NextResponse };
+  { data: T; error: null } | { data: null; error: NextResponse };
 
 /**
  * Validate request body against a Zod schema.

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -42,6 +42,7 @@ export function AlbumsPageClient({
 }: AlbumsPageClientProps) {
   const router = useRouter();
   const [albums, setAlbums] = useState<AlbumWithCount[]>(initialAlbums);
+  const [prevInitialAlbums, setPrevInitialAlbums] = useState(initialAlbums);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [editAlbum, setEditAlbum] = useState<Album | undefined>(undefined);
   const [deleteAlbum, setDeleteAlbum] = useState<AlbumWithCount | null>(null);
@@ -53,9 +54,11 @@ export function AlbumsPageClient({
     useSensor(KeyboardSensor),
   );
 
-  useEffect(() => {
+  // Resync when router.refresh() delivers new server data
+  if (initialAlbums !== prevInitialAlbums) {
+    setPrevInitialAlbums(initialAlbums);
     setAlbums(initialAlbums);
-  }, [initialAlbums]);
+  }
 
   const handleDragEnd = async (event: DragEndEvent) => {
     const { active, over } = event;
@@ -209,12 +212,13 @@ export function AlbumsPageClient({
       )}
 
       {/* Create/Edit Modal */}
-      <AlbumCreateModal
-        isOpen={isCreateModalOpen || !!editAlbum}
-        onClose={handleCloseCreateModal}
-        onCreated={handleCreateSuccess}
-        editAlbum={editAlbum}
-      />
+      {(isCreateModalOpen || editAlbum) && (
+        <AlbumCreateModal
+          onClose={handleCloseCreateModal}
+          onCreated={handleCreateSuccess}
+          editAlbum={editAlbum}
+        />
+      )}
 
       {/* Delete Modal */}
       {deleteAlbum && (

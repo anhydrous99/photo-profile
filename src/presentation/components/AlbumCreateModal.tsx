@@ -1,18 +1,18 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import type { Album } from "@/domain/entities";
 import { TagsInput } from "./TagsInput";
 
 interface AlbumCreateModalProps {
-  isOpen: boolean;
   onClose: () => void;
   onCreated: () => void;
   editAlbum?: Album;
 }
 
 /**
- * Modal for creating or editing albums
+ * Modal for creating or editing albums. Mount only while open: form state
+ * initializes from editAlbum on mount.
  *
  * Features:
  * - Title (required), description (optional), tags (TagsInput)
@@ -21,34 +21,19 @@ interface AlbumCreateModalProps {
  * - Loading state and error display
  */
 export function AlbumCreateModal({
-  isOpen,
   onClose,
   onCreated,
   editAlbum,
 }: AlbumCreateModalProps) {
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [tags, setTags] = useState<string[]>([]);
+  const [title, setTitle] = useState(editAlbum?.title ?? "");
+  const [description, setDescription] = useState(editAlbum?.description ?? "");
+  const [tags, setTags] = useState<string[]>(
+    editAlbum?.tags ? editAlbum.tags.split(",").map((t) => t.trim()) : [],
+  );
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const isEditMode = !!editAlbum;
-
-  // Populate form when editing
-  useEffect(() => {
-    if (editAlbum) {
-      setTitle(editAlbum.title);
-      setDescription(editAlbum.description || "");
-      setTags(
-        editAlbum.tags ? editAlbum.tags.split(",").map((t) => t.trim()) : [],
-      );
-    } else {
-      setTitle("");
-      setDescription("");
-      setTags([]);
-    }
-    setError(null);
-  }, [editAlbum, isOpen]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -92,8 +77,6 @@ export function AlbumCreateModal({
       setIsLoading(false);
     }
   };
-
-  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
