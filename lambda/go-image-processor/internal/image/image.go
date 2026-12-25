@@ -179,7 +179,7 @@ func (Transformer) GenerateBlurPlaceholder(inputPath string) (string, error) {
 	}
 	defer img.Close()
 
-	buf, _, err := img.ExportWebp(&vips.WebpExportParams{Quality: BlurQuality, ReductionEffort: WebPEffort})
+	buf, _, err := img.ExportWebp(&vips.WebpExportParams{StripMetadata: true, Quality: BlurQuality, ReductionEffort: WebPEffort})
 	if err != nil {
 		return "", fmt.Errorf("export blur webp: %w", err)
 	}

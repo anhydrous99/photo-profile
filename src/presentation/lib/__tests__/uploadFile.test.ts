@@ -351,6 +351,28 @@ describe("uploadFileViaPresign", () => {
     expect(result).toEqual({ photoId, status: "processing" });
   });
 
+  it("should infer image/heic when the browser reports no type", async () => {
+    const fetchMock = global.fetch as ReturnType<typeof vi.fn>;
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({}) });
+
+    const uploadPromise = uploadFileViaPresign({
+      file: new File(["test content"], "IMG_1.HEIC"),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    xhrMock.addEventListener.mock.calls.find(
+      (call) => call[0] === "load",
+    )?.[1]();
+    await uploadPromise;
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).contentType).toBe(
+      "image/heic",
+    );
+    expect(xhrMock.setRequestHeader).toHaveBeenCalledWith(
+      "Content-Type",
+      "image/heic",
+    );
+  });
+
   it("should reject if presign fails", async () => {
     const file = new File(["test content"], "test.jpg", { type: "image/jpeg" });
 

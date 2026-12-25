@@ -180,13 +180,16 @@ export async function uploadFileViaPresign(params: {
   signal?: AbortSignal;
 }): Promise<{ photoId: string; status: string }> {
   const { file, onProgress, signal } = params;
+  // Some OS/browser combos report an empty type for HEIC
+  const contentType =
+    file.type || (/\.heic$/i.test(file.name) ? "image/heic" : "");
 
   const presignResponse = await fetch("/api/admin/upload/presign", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       filename: file.name,
-      contentType: file.type,
+      contentType,
       fileSize: file.size,
     }),
   });
@@ -201,7 +204,7 @@ export async function uploadFileViaPresign(params: {
   await uploadFileToS3({
     presignedUrl,
     file,
-    contentType: file.type,
+    contentType,
     onProgress,
     signal,
   });

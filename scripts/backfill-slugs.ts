@@ -64,8 +64,7 @@ async function backfillSlugs(): Promise<void> {
     }
 
     exclusiveStartKey = scanResult.LastEvaluatedKey as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
   } while (exclusiveStartKey !== undefined);
 
   console.log("\n--- Backfill complete ---");

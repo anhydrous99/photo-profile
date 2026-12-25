@@ -7,6 +7,9 @@ const withBundleAnalyzer = bundleAnalyzer({
 });
 
 const nextConfig: NextConfig = {
+  // Keep `next dev` from rewriting our AGENTS.md
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   images: {
     loader: "custom",
     loaderFile: "./src/lib/imageLoader.ts",
